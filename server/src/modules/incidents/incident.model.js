@@ -39,6 +39,8 @@ const schema = new mongoose.Schema({
   severity: { type: String, required: true, enum: severities },
   status: { type: String, enum: statuses, default: 'REPORTED', required: true },
   affectedAsset: { type: String, required: true, trim: true, maxlength: 200 },
+  requestKey: { type: String, select: false, immutable: true },
+  requestDigest: { type: String, select: false, immutable: true },
   reportedBy: { ...userRef, required: true },
   assignedAnalyst: { ...userRef, default: null },
   resolution: { type: String, default: null, maxlength: 3000 },
@@ -52,6 +54,8 @@ const schema = new mongoose.Schema({
   optimisticConcurrency: true,
   toJSON: {
     transform: (_, data) => {
+      delete data.requestKey
+      delete data.requestDigest
       delete data.timeline
       delete data.evidence
       delete data.notes
@@ -60,6 +64,10 @@ const schema = new mongoose.Schema({
 })
 
 const newest = { createdAt: -1, _id: -1 }
+schema.index({ reportedBy: 1, requestKey: 1 }, {
+  unique: true,
+  partialFilterExpression: { requestKey: { $type: 'string' } },
+})
 schema.index(newest)
 for (const key of ['status', 'severity', 'assignedAnalyst', 'reportedBy']) {
   schema.index({ [key]: 1, ...newest })

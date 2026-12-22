@@ -18,6 +18,17 @@ export function startSession(res, user) {
   res.cookie(cookieName, token, { ...cookie, maxAge: lifetime * 1000 })
 }
 
+function identityConflict(res) {
+  return res.status(409).json({ success: false, code: 'SESSION_CHANGED', error: 'Session changed. Reopen the form.' })
+}
+
+export function confirmLogout(req, res, next) {
+  // Expired cookies can still be cleared without a database lookup.
+  const claims = sessionClaims(req)
+  if (claims && req.get('X-Expected-User') !== claims.sub) return identityConflict(res)
+  next()
+}
+
 export function endSession(res) {
   res.clearCookie(cookieName, cookie)
 }
@@ -30,24 +41,33 @@ export function csrf(req, res, next) {
   next()
 }
 
-export async function authenticate(req, res, next) {
+function sessionClaims(req) {
   const token = parseCookie(req.headers.cookie ?? '')[cookieName]
-  const unauthorized = () => res.status(401).json({ success: false, error: 'Sign in required' })
-  if (!token) return unauthorized()
+  if (!token) return null
 
   let claims
   try {
     claims = jwt.verify(token, key, { algorithms: [algorithm], maxAge: lifetime })
   } catch {
-    return unauthorized()
+    return null
   }
   if (!Number.isInteger(claims.exp) || !Number.isSafeInteger(claims.sessionVersion) ||
       claims.sessionVersion < 0 || !['ADMIN', 'ANALYST'].includes(claims.role) ||
       typeof claims.sub !== 'string' ||
-      !/^[a-f\d]{24}$/i.test(claims.sub)) return unauthorized()
+      !/^[a-f\d]{24}$/i.test(claims.sub)) return null
+  return claims
+}
+
+export async function authenticate(req, res, next) {
+  const unauthorized = () => res.status(401).json({ success: false, error: 'Sign in required' })
+  const claims = sessionClaims(req)
+  if (!claims) return unauthorized()
   req.user = await User.findById(claims.sub)
   if (!req.user?.active || req.user.role !== claims.role ||
       req.user.sessionVersion !== claims.sessionVersion) return unauthorized()
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.get('X-Expected-User') !== req.user.id) {
+    return identityConflict(res)
+  }
   next()
 }
 

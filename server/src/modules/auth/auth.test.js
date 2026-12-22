@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import jwt from 'jsonwebtoken'
 import mongoose from 'mongoose'
 import request from 'supertest'
@@ -184,7 +184,26 @@ test.each(['login', 'logout'])('CSRF protection on %s', async action => {
 test('logout clears the browser cookie', async () => {
   const client = request.agent(app)
   await login(undefined, client).expect(200)
-  const result = await client.post('/api/auth/logout').set(headers).expect(204)
+  const result = await client.post('/api/auth/logout').set(headers).set('X-Expected-User', admin.id).expect(204)
   expect(result.headers['set-cookie'][0]).toMatch(/^sentinel=;.*Expires=.*1970.*HttpOnly.*SameSite=Strict/)
   await client.get('/api/auth/me').expect(401)
+})
+
+test('stale logout leaves the current account signed in', async () => {
+  const client = request.agent(app)
+  await login(undefined, client).expect(200)
+  await client.post('/api/auth/logout').set(headers).set('X-Expected-User', analyst.id).expect(409)
+  await client.get('/api/auth/me').expect(200)
+})
+
+test('temporary database failures release the IP and account login budgets', async () => {
+  const lookup = vi.spyOn(User, 'findOne').mockImplementation(() => { throw new Error('Unavailable') })
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    for (let i = 0; i < 11; i++) await login().expect(500)
+  } finally {
+    lookup.mockRestore()
+    log.mockRestore()
+  }
+  await login().expect(200)
 })

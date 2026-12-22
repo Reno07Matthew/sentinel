@@ -1,7 +1,7 @@
 import { useContext } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { Auth } from '../Auth.jsx'
-import { Badge, Feedback, label, reference, useResource } from '../incidents/shared.jsx'
+import { Badge, Feedback, label, Pagination, reference, useResource } from '../incidents/shared.jsx'
 
 function EventTable({ items }) {
   return <table aria-label="Incident activity, newest first">
@@ -23,23 +23,16 @@ export default function AuditLogs() {
   const [params, setParams] = useSearchParams()
   const { data, error } = useResource(admin ? 'audit-logs?' + params : null)
   const users = useResource(admin ? 'users' : null)
-  const { items, page, limit, total } = data ?? {}
-  const pages = Math.ceil(total / limit)
+  const items = data?.items
 
   function filter(event) {
     event.preventDefault()
     setParams(new URLSearchParams([...new FormData(event.currentTarget)].filter(([, value]) => value)))
   }
 
-  function go(number) {
-    const next = new URLSearchParams(params)
-    next.set('page', number)
-    setParams(next)
-  }
-
   return <main className="incidents reports audit">
     <small>Administration · Organization</small>
-    <div className="bar report-title">
+    <div className="bar">
       <h1>Incident audit log</h1>
       <Link to="/incidents">View incidents →</Link>
     </div>
@@ -74,13 +67,7 @@ export default function AuditLogs() {
             <h2>{params.size ? 'No matching events' : 'No incident activity yet'}</h2>
             {params.size > 0 && <Link to="/audit-logs">Clear filters</Link>}
           </div>}
-          <footer>
-            <span role="status">{total} {total === 1 ? 'event' : 'events'}{total > 0 && ' · Page ' + page + ' of ' + pages}</span>
-            <div className="actions">
-              <button disabled={page <= 1} onClick={() => go(page - 1)}>Previous</button>
-              <button disabled={page >= pages || page >= 10000} onClick={() => go(page + 1)}>Next</button>
-            </div>
-          </footer>
+          <Pagination data={data} noun="event" />
         </section>
       </>}
   </main>

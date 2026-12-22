@@ -80,3 +80,34 @@ Code0 appended six Supertest cases to `server/src/modules/incidents/incident.tes
 Code0 ran `npm --prefix server test`. Vitest discovered 50 tests across six files. Four passed, nine failed on `listen EPERM` and 37 were skipped after `connect EPERM 127.0.0.1:27017` blocked authentication and incident setup. All 16 incident cases were skipped. This run did not establish a business logic defect or verify the new assertions.
 
 Independent verification is pending. With local MongoDB running and loopback access available, run `npm --prefix server test` from the repository root. Confirm all 50 cases pass, including the 16 incident tests.
+
+## Phase 6 — Interface and troubleshooting
+
+Codex updated the responsive navigation, theme controls, dashboard, incident views, audit log, sign-in and system status pages. The developer reported restarting the development server during troubleshooting. The cause remains unconfirmed. The restart alone does not establish an application defect.
+
+## Final Code0 Bug Hunter review — Codex remediation
+
+Code0 confirmed six defects and flagged oversized paste behavior for reproduction. Codex made the following changes.
+
+| Finding | Observed risk and remediation |
+|---|---|
+| BUG-01 | A shared session cookie could change underneath an open form. Tabs now broadcast a change signal and recheck the session on notification, focus and visibility. A different account or role closes stale forms and requires review. Protected writes check X-Expected-User against the authenticated user before writing. A mismatch returns 409. The server still derives actor identity from authentication. |
+| BUG-02 | A user lookup after saving could turn a committed report into an apparent failure. Creation and updates no longer populate users after saving. A partial unique reporter and request UUID index deduplicates concurrent submissions. A digest of the original validated input detects changed content. Existing unkeyed records are excluded. |
+| BUG-03 | Page changes and failed list requests unmounted investigation forms. The list now retries independently. Drafts stay in memory across pagination and list retries. |
+| BUG-04 | Temporary 5xx responses consumed the IP login budget. These reservations now release on completion. Client failures, pending attempts and the account limiter remain protected. |
+| BUG-05 | An out-of-range page looked empty. Shared pagination replaces it with the last valid page, preserving filters and page size. Empty results settle on page one. |
+| BUG-06 | Browser URL validation missed ASCII controls. It now rejects the same control range as the API. Server validation remains authoritative. |
+| OBS-01 | Codex reproduced truncation in Chromium. Pasting 80 fictional hexadecimal characters into a hash field retained only 64. The corrected field retained all 80, displayed the length violation and sent no evidence request. |
+
+### Codex verification
+
+- The first backend run exposed a broken HTTPS cookie helper call. Codex restored the helper signature and separated logout identity validation. The final `npm --prefix server test` run passed all 79 tests across seven files in 7.27 seconds, including the original 73. Six additional cases cover stale mutations, stale logout, post-save enrichment, concurrent retries, recovery after eleven simulated database failures, and evidence input rejection.
+- `npm --prefix client run build` succeeded in 2.22 seconds. Fresh client and server npm audits each reported zero known vulnerabilities. No dependencies changed.
+- Headless Chromium used temporary accounts and fixture-scoped cleanup in sentinel_test. Two initial browser assertions used exact text without the rendered evidence badge or audit reference. Codex corrected those selectors. The final run passed cross-tab logout, a cookie switch without notification, focus and visibility revalidation, a dropped creation response followed by a retry with one saved report, and filtered last-page and empty-result checks on both lists.
+- Both investigation drafts survived a simulated second-page failure, in-place retry and return to page one. Successful submission cleared the corresponding draft. Chromium blocked URL controls and oversized hashes before any POST. A separate incident workflow rerun passed assignment, evidence, notes, conflict detection, resolution, closure and reopening.
+
+### Remaining checks and limits
+
+Independent developer verification is pending. In an isolated test session, open the report form in two tabs and change accounts in one. Confirm the other requires review. Check that an outdated X-Expected-User returns 409 with no new event. Retry a report with the same UUID and compare IDs. Repeat with a changed title and check for 409. Verify both draft types across pages, filter both lists with page=999 and paste an 80-character fictional hash.
+
+A lost response can still leave the client unsure whether a write committed. Retry creation unchanged in the same open form. Reloading or navigating away loses the request UUID and unsaved drafts. Check existing records before starting a new report. Other writes retain optimistic concurrency and require a fresh read after an ambiguous response. Browser checks used temporary automation in Chromium, with no independent verification claimed.

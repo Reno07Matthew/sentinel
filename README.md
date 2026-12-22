@@ -4,6 +4,8 @@ Security Incident Management Platform · Frigga Cloud internship assessment
 
 Sentinel supports secure sign-in, role-based access, [incident management](#incident-management), [evidence and investigation notes](#evidence-and-investigation-notes), and [dashboard analytics and incident audit logs](#dashboard-and-audit-log). Administrators can also view users. Anyone can check [system status](http://127.0.0.1:5173/health).
 
+Signed-in navigation moves from the sidebar to the top on smaller screens. Use the moon or sun button to change themes. The only preference saved in local storage is `sentinel-theme` (`light` or `dark`). Authentication stays in the HttpOnly cookie. Keyboard users can press Tab, then Enter on “Skip to content” to bypass navigation.
+
 ## Local setup
 
 Use Node.js 24, npm and a running standalone MongoDB on this machine. Run commands from the repository root.
@@ -68,7 +70,7 @@ Successful JSON responses contain `success: true` and `data`. Errors normally co
 | GET /api/audit-logs | ADMIN | 200 filtered incident activity page, 403 for analysts |
 | GET /api/users | ADMIN | 200 user array, 401 unauthenticated, 403 insufficient role |
 
-Both POSTs require the exact `Origin` and `X-Sentinel: 1` headers or return 403. Send JSON, using an empty object for logout. The browser supplies Origin and manages the HttpOnly cookie. Login allows ten unsuccessful attempts per IP and five failed or pending attempts per normalized email per 15-minute window. Earlier Phase 2 cookies require a fresh sign-in. Existing accounts need no reset or reseeding.
+Both POSTs require the exact `Origin` and `X-Sentinel: 1` headers or return 403. Send JSON, using an empty object for logout. The browser supplies Origin and manages the HttpOnly cookie. Logout with a valid session also requires `X-Expected-User` set to the current user ID. Login counts up to ten client failures or pending requests per IP and five failed or pending attempts per normalized email per 15-minute window. Successful logins and server errors release the IP reservation. Earlier Phase 2 cookies require a fresh sign-in. Existing accounts need no reset or reseeding.
 
 ## Verify independently
 
@@ -110,14 +112,16 @@ The workflow is REPORTED → TRIAGED → INVESTIGATING → CONTAINED → RESOLVE
 | Method and route | Input and result |
 | --- | --- |
 | GET /api/incidents | Optional search, severity, status, category, page (1–10000), limit (1–50, default 10). Returns items, total, page and limit. |
-| POST /api/incidents | title, description, affectedAsset, category, severity. Returns 201 and the new incident. |
+| POST /api/incidents | title, description, affectedAsset, category, severity. Returns 201 with data._id. Optional Idempotency-Key accepts a UUID. |
 | GET /api/incidents/:id | Current incident, populated reporter and assignee names and version |
 | PATCH /api/incidents/:id | version and changed report fields only |
 | PATCH /api/incidents/:id/assign | version and assignedAnalyst as an active analyst's full ObjectID |
 | PATCH /api/incidents/:id/status | version, status and, when applicable, resolution or reason |
 | GET /api/incidents/:id/timeline | Ordered activity with actor, type, timestamp and change detail |
 
-Use the numeric version from the most recent read on every PATCH. Include the same Origin and X-Sentinel headers as login for POST and PATCH. Expect 400 for malformed input, 401 for invalid sessions, 403 for forbidden actions on visible records, 404 for hidden or missing records and 409 for invalid transitions or conflicts. Reload after a conflict and reconcile changes before resubmitting.
+The report form keeps a random request UUID in memory. If the response is lost, retry the same form unchanged. The same reporter and key return the saved ID, even after later edits. Different validated details with that key return 409. A reload or newly opened form gets a new key, so first check for an existing incident. Clients that omit the key have no retry protection.
+
+Use the numeric version from the most recent read on every PATCH. Include the same Origin and X-Sentinel headers as login for POST and PATCH. Protected writes also require `X-Expected-User` set to the ID from the session that rendered the form. A mismatch or missing value returns 409 with code `SESSION_CHANGED`. Review the current session and reopen the form. PATCH responses return user references as IDs. Read incident details to obtain current display names. Expect 400 for malformed input, 401 for invalid sessions, 403 for forbidden actions on visible records, 404 for hidden or missing records and 409 for invalid transitions or conflicts. Reload after a conflict and reconcile changes before resubmitting.
 
 ### Optional fictional demonstration records
 
@@ -157,7 +161,7 @@ Administrators can read all investigations. Analysts can read incidents they rep
 
 Use the full incident ID. GET returns data containing items in insertion order (oldest first), total, page, limit and capacity. Pages start at 1 and go up to 100. The page size defaults to 10 and accepts 1–25. Each incident holds up to 100 evidence records and 100 notes independently.
 
-POST requires the session cookie, configured Origin, X-Sentinel header and current numeric incident version. A successful append returns HTTP 201 with data.record and the updated data.version. For example, the following body adds evidence to an incident at version 3.
+POST requires the session cookie, configured Origin, X-Sentinel and X-Expected-User headers and current numeric incident version. A successful append returns HTTP 201 with data.record and the updated data.version. For example, the following body adds evidence to an incident at version 3.
 
 ```json
 {

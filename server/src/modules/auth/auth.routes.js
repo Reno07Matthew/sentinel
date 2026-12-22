@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import argon2 from 'argon2'
 import { Router } from 'express'
 import { rateLimit } from 'express-rate-limit'
-import { authenticate, startSession, endSession } from '../../middleware/auth.js'
+import { authenticate, startSession, confirmLogout, endSession } from '../../middleware/auth.js'
 import { User, publicUser } from '../users/user.model.js'
 import { reserveLogin } from './accountLimit.js'
 import { credentials, hashPassword } from './credentials.js'
@@ -13,6 +13,8 @@ const loginLimit = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 10,
   skipSuccessfulRequests: true,
+  // Release the IP reservation on internal errors as well as successful logins.
+  requestWasSuccessful: (_req, res) => res.statusCode < 400 || res.statusCode >= 500,
   message: limited,
 })
 
@@ -43,7 +45,7 @@ authRouter.post('/login', loginLimit, async (req, res) => {
   }
 })
 
-authRouter.post('/logout', (req, res) => {
+authRouter.post('/logout', confirmLogout, (req, res) => {
   endSession(res)
   res.status(204).end()
 })

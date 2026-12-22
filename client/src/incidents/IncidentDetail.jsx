@@ -1,7 +1,8 @@
+import Icon from '../Icon.jsx'
 import { useContext, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import Investigation from './Investigation.jsx'
-import { api, Auth } from '../Auth.jsx'
+import { Auth } from '../Auth.jsx'
 import { Badge, date, Feedback, IncidentFields, label, reference, statuses, useResource, useSubmit } from './shared.jsx'
 
 function Assignment({ item, pending, onSubmit }) {
@@ -55,7 +56,7 @@ function Timeline({ path }) {
     {!data ? <Feedback error={error} /> : <ol className="timeline">
       {data.slice().reverse().map((event, index) => <li key={index}>
         <div className="bar">
-          <b>{label(event.type)} · {event.actorName}</b>
+          <b><Icon name="clock" />{label(event.type)} · {event.actorName}</b>
           <time dateTime={event.timestamp}>{date(event.timestamp)}</time>
         </div>
         <div className="prose">{event.detail}</div>
@@ -77,8 +78,8 @@ function Record({ path, refresh, view, page, setPage }) {
   const writable = !closed && (admin || item.assignedAnalyst?._id === user.id)
 
   function update(suffix) {
-    return submit(async fields => {
-      await api(path + suffix, { ...fields, version: item.version }, 'PATCH')
+    return submit(async (fields, mutate) => {
+      await mutate(path + suffix, { ...fields, version: item.version }, 'PATCH')
       refresh()
     })
   }
@@ -104,7 +105,7 @@ function Record({ path, refresh, view, page, setPage }) {
         <section className="panel">
           <div className="bar">
             <h2>Incident details</h2>
-            {writable && !editing && <button className="secondary" onClick={() => setEditing(true)}>Edit details</button>}
+            {writable && !editing && <button className="secondary" onClick={() => setEditing(true)}><Icon name="edit" />Edit details</button>}
           </div>
           {editing ? <form onSubmit={update('')}>
             <IncidentFields item={item} />
@@ -113,7 +114,7 @@ function Record({ path, refresh, view, page, setPage }) {
               <button type="button" className="secondary" onClick={() => setEditing(false)}>Cancel</button>
             </div>
           </form> : <>
-            <div className="prose">{item.description}</div>
+            <h3>Description</h3><div className="prose">{item.description}</div>
             <dl>
               <div><dt>Category</dt><dd>{label(item.category)}</dd></div>
               <div><dt>Affected asset</dt><dd>{item.affectedAsset}</dd></div>
@@ -150,7 +151,7 @@ function Detail({ id, view }) {
   const [page, setPage] = useState(1)
   const [revision, setRevision] = useState(0)
   return <main className="incidents">
-    <Link to="/incidents">← Incidents</Link>
+    <Link className="back-link" to="/incidents"><Icon name="back" />Back to incidents</Link>
     {/^[a-f\d]{24}$/i.test(id) ?
       <Record key={revision} view={view} page={page} setPage={setPage} path={'incidents/' + id} refresh={() => setRevision(value => value + 1)} /> :
       <div role="alert">Incident not found.</div>}

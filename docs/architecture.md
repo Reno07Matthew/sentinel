@@ -11,7 +11,8 @@ Sentinel is a modular monolith. React and Express have independent packages. One
 5. Login applies an in-memory IP limit, then validates a strict Zod object. A second limiter reserves an attempt for the trimmed, lowercased email before database lookup or Argon2id verification. Password input is preserved. Mongoose normally excludes passwordHash. Login selects it explicitly for Argon2id verification and uses a dummy hash for unknown addresses. Unknown, inactive and incorrect-password attempts share one 401 message.
 6. Success signs a 30-minute HS256 JWT with the user ID as subject, the authenticated role and the session version. The browser receives a host-only HttpOnly SameSite=Strict cookie for path /. Local HTTP uses sentinel. HTTPS uses Secure and the __Host-sentinel name. React keeps only the public user in memory.
 7. Authentication verifies the signature, permitted algorithm, expiration, maximum age and subject, then loads the active user from MongoDB. Missing or invalid identity, a stale version or a role mismatch returns 401. Authorization checks that user's current role. GET /api/users returns 403 for an authenticated analyst. React navigation is only a usability aid. Every user response uses an explicit field allowlist.
-8. Logout expires the cookie with matching scope. React clears the user after success. A failed logout warns the user so they can retry.
+8. Successful login and logout broadcast a change signal without credentials or identity data. Other tabs check /api/auth/me on notification, focus and return to visibility. A changed session clears the old view and requires review. Every protected mutation carries the rendered user ID in X-Expected-User. A mismatch rejects the request before any write. Only the authenticated database user supplies the actor. IP reservations count pending attempts and client errors, releasing successful requests and 5xx responses.
+9. Logout expires the cookie with matching scope. React clears the user after success. A failed logout warns the user so they can retry.
 
 ## Data and isolation
 
@@ -59,6 +60,8 @@ Codex ran 34 passing backend tests against controlled fixtures and the isolated 
 ## Phase 3 · Incident management
 
 The incidents module adds a Mongoose model, a service for workflow decisions and activity, and an Express router for request validation, visibility and persistence. React mounts the list, reporting form and detail screen below the existing protected layout. The shared API client sends the HttpOnly cookie through the same-origin proxy and supplies the existing CSRF header on POST and PATCH. A 401 expires the client session.
+
+Report creation accepts an optional Idempotency-Key UUID. A partial unique MongoDB index on reportedBy and requestKey excludes existing unkeyed documents. The original normalized payload digest and key are hidden from responses. The first insert wins. On duplicate key, the API checks the reporter and original digest, returning the saved ID for a match or 409 otherwise. The form keeps its key until navigation or reload. If a response is lost after commit, only a retry using that same key is deduplicated. Other writes use the existing incident version. No write needs a post-save user lookup.
 
 ### Data model
 

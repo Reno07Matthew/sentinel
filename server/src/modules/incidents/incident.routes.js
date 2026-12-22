@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { Router } from 'express'
 import { z } from 'zod'
 import { authenticate, requireRole } from '../../middleware/auth.js'
@@ -63,7 +64,6 @@ incidentRouter.get('/', async (req, res) => {
 })
 
 async function save(res, incident, added) {
-  const creating = incident.isNew
   try {
     await incident.save()
   } catch (error) {
@@ -73,11 +73,33 @@ async function save(res, incident, added) {
     throw error
   }
   if (added) return res.status(201).json({ success: true, data: { record: added, version: incident.version } })
-  await incident.populate(people)
-  res.status(creating ? 201 : 200).json({ success: true, data: incident })
+  res.json({ success: true, data: incident })
 }
 
-incidentRouter.post('/', (req, res) => save(res, report(parse(details, req.body), req.user)))
+incidentRouter.post('/', async (req, res) => {
+  const input = parse(details, req.body)
+  const key = parse(z.uuid().toLowerCase().optional(), req.get('Idempotency-Key'))
+  const incident = report(input, req.user)
+  if (key) {
+    // Zod emits the allowlisted fields in schema order. Keep the original digest across edits.
+    incident.requestKey = key
+    incident.requestDigest = createHash('sha256').update(JSON.stringify(input)).digest('hex')
+    await Incident.init()
+  }
+  try {
+    await incident.save()
+  } catch (error) {
+    if (!key || error.code !== 11000 || !error.keyPattern?.requestKey) throw error
+    const prior = await Incident.findOne({ reportedBy: req.user._id, requestKey: key }).select('_id +requestDigest')
+    if (!prior || prior.requestDigest !== incident.requestDigest) {
+      throw new RequestError(409, 'Request identifier already used for different incident details.')
+    }
+    return res.status(201).json({ success: true, data: { _id: prior._id } })
+  }
+  const data = incident.toJSON()
+  data.reportedBy = { _id: req.user._id, name: req.user.name }
+  res.status(201).json({ success: true, data })
+})
 
 incidentRouter.param('id', async (req, res, next, value) => {
   const missing = new RequestError(404, 'Incident not found')

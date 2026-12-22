@@ -1,3 +1,4 @@
+import Icon from './Icon.jsx'
 import { useEffect, useState } from 'react'
 
 async function fetchHealth() {
@@ -40,16 +41,17 @@ export default function Health() {
 
   return (
     <main className="health">
+      <small>Infrastructure</small>
       <h1>System status</h1>
       <section aria-label="Health check" aria-busy={loading}>
-        <p role="status" className={loading ? '' : connected ? 'ok' : 'warning'}>{summary}</p>
+        <p role="status" className={loading ? '' : connected ? 'ok' : 'warning'}><Icon name={loading ? 'pulse' : connected ? 'check' : 'incidents'} />{summary}</p>
         <dl>
           <div>
-            <dt>Express API</dt>
+            <dt><Icon name="pulse" />Express API</dt>
             <dd>{loading ? unknown : health ? 'Running' : 'Unverified'}</dd>
           </div>
           <div>
-            <dt>MongoDB</dt>
+            <dt><Icon name="database" />MongoDB</dt>
             <dd>{loading || !health ? unknown : connected ? 'Connected' : 'Unavailable'}</dd>
           </div>
         </dl>
@@ -61,7 +63,7 @@ export default function Health() {
             setLoading(true)
             setAttempt(attempt + 1)
           }}>
-            {loading ? 'Checking…' : connected ? 'Refresh' : 'Try again'}
+            <Icon name="refresh" />{loading ? 'Checking…' : connected ? 'Refresh' : 'Try again'}
           </button>
         </footer>
       </section>

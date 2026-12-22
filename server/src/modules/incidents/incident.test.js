@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import mongoose from 'mongoose'
 import request from 'supertest'
 import { app } from '../../app.js'
@@ -18,7 +18,7 @@ const fields = {
 }
 const accounts = ['ADMIN', 'ANALYST', 'ANALYST', 'ANALYST'].map((role, index) =>
   new User({ name: 'Fixture ' + index, email: index + prefix + '@example.com', role, active: index !== 3 }))
-const [admin, analyst, other] = accounts.map(() => request.agent(app))
+const [admin, analyst, other] = accounts.map(user => request.agent(app).set('X-Expected-User', user.id))
 
 beforeAll(async () => {
   if (env.NODE_ENV !== 'test' || env.MONGODB_URI !== 'mongodb://127.0.0.1:27017/sentinel_test') {
@@ -458,4 +458,58 @@ test('pre-investigation incidents read as empty and accept the first append with
     expect((await admin.get(url)).body.data.items).toEqual([response.body.data.record])
   }
   expect(item.version).toBe(2)
+})
+
+test('a stale or missing expected identity cannot write with a different session', async () => {
+  const title = prefix + ' stale'
+  const stale = { ...headers, 'X-Expected-User': accounts[1].id }
+  const response = await admin.post(base).set(stale).send({ ...fields, title }).expect(409)
+  expect(response.body.code).toBe('SESSION_CHANGED')
+  await admin.post(base).set(headers).unset('X-Expected-User').send({ ...fields, title }).expect(409)
+  expect(await Incident.countDocuments({ title })).toBe(0)
+  const item = await create()
+  await admin.patch(path(item)).set(stale).send({ title, version: 0 }).expect(409)
+  await admin.post(path(item) + '/notes').set(stale).send({ content: title, version: 0 }).expect(409)
+  expect(await history(admin, item)).toHaveLength(1)
+})
+
+test('incident creation and updates succeed without post-write enrichment', async () => {
+  const populate = vi.spyOn(Incident.prototype, 'populate').mockRejectedValue(new Error('Unavailable'))
+  try {
+    const item = await create()
+    await patch(admin, item, '', { severity: 'LOW' }).expect(200)
+    expect(populate).not.toHaveBeenCalled()
+    expect((await Incident.findById(item._id)).severity).toBe('LOW')
+  } finally {
+    populate.mockRestore()
+  }
+})
+
+test('one original report per reporter and key across concurrent retries and later edits', async () => {
+  const key = randomUUID()
+  const title = prefix + ' retry'
+  const send = (client, changes) => client.post(base).set(headers).set('Idempotency-Key', key)
+    .send({ ...fields, title, ...changes }).expect(201)
+  const results = await Promise.all([send(admin), send(admin), send(admin)])
+  const item = results.find(result => result.body.data.version === 0).body.data
+  expect(results.every(result => result.body.data._id === item._id)).toBe(true)
+  expect(item.requestDigest).toBeUndefined()
+  expect(item.requestKey).toBeUndefined()
+  expect(await Incident.countDocuments({ title })).toBe(1)
+  expect(await history(admin, item)).toHaveLength(1)
+  await patch(admin, item, '', { severity: 'LOW' }).expect(200)
+  expect((await send(admin)).body.data._id).toBe(item._id)
+  await admin.post(base).set(headers).set('Idempotency-Key', key).send({ ...fields, title, severity: 'LOW' }).expect(409)
+  expect((await send(analyst)).body.data._id).not.toBe(item._id)
+  await admin.post(base).set(headers).set('Idempotency-Key', 'bad').send(fields).expect(400)
+})
+
+test('control characters inside evidence URLs and oversized hexadecimal pastes cannot create records', async () => {
+  const item = await create()
+  for (const code of [0, 1, 31, 127]) {
+    const value = 'https://example.org/a' + String.fromCharCode(code) + 'b'
+    await add(admin, item, 'evidence', { ...evidence, type: 'URL', value }).expect(400)
+  }
+  await add(admin, item, 'evidence', { ...evidence, type: 'FILE_HASH', value: 'a'.repeat(80) }).expect(400)
+  expect(await history(admin, item)).toHaveLength(1)
 })

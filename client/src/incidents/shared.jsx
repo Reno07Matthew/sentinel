@@ -1,4 +1,6 @@
 import { useContext, useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router'
+import Icon from '../Icon.jsx'
 import { api, Auth } from '../Auth.jsx'
 
 export const statuses = ['REPORTED', 'TRIAGED', 'INVESTIGATING', 'CONTAINED', 'RESOLVED', 'CLOSED']
@@ -34,25 +36,25 @@ export function IncidentFields({ item = {} }) {
   </>
 }
 
-export function useResource(path) {
+export function useResource(path, attempt = 0) {
   const { expire } = useContext(Auth)
   const [result, setResult] = useState({})
   useEffect(() => {
     if (!path) return
     let active = true
     api(path).then(data => {
-      if (active) setResult({ path, data })
+      if (active) setResult({ path, data, attempt })
     }).catch(error => {
       if (!active) return
       if (error.cause === 401) return expire()
-      setResult({ path, error })
+      setResult({ path, error, attempt })
     })
     return () => { active = false }
-  }, [path, expire])
-  return result.path === path ? result : {}
+  }, [path, expire, attempt])
+  return result.path === path && result.attempt === attempt ? result : {}
 }
 
-export function Feedback({ error }) {
+export function Feedback({ error, retry }) {
   if (!error) return <div role="status">Loading…</div>
   const messages = {
     403: 'You do not have permission for this action.',
@@ -61,12 +63,12 @@ export function Feedback({ error }) {
   const message = messages[error.cause] || (error.cause === 400 || error.cause === 409
     ? error.message : 'Request failed. Check your connection and try again.')
   return <div role="alert">{message}{' '}
-    {![400, 403, 404].includes(error.cause) && <button type="button" onClick={() => location.reload()}>Reload</button>}
+    {![400, 403, 404].includes(error.cause) && <button type="button" onClick={retry ?? (() => location.reload())}>{retry ? 'Try again' : 'Reload'}</button>}
   </div>
 }
 
 export function useSubmit() {
-  const { expire } = useContext(Auth)
+  const { mutate } = useContext(Auth)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState(null)
   function submit(action) {
@@ -76,14 +78,38 @@ export function useSubmit() {
       setPending(true)
       setError(null)
       try {
-        await action(Object.fromEntries(new FormData(event.currentTarget)))
+        await action(Object.fromEntries(new FormData(event.currentTarget)), mutate)
       } catch (failure) {
-        if (failure.cause === 401) expire()
-        else setError(failure)
+        setError(failure)
       } finally {
         setPending(false)
       }
     }
   }
   return { pending, submit, error }
+}
+
+export function Pagination({ data: { page, total, limit }, noun }) {
+  const [params, setParams] = useSearchParams()
+  const pages = Math.ceil(total / limit)
+  const last = Math.max(1, pages)
+  useEffect(() => {
+    if (page <= last) return
+    const next = new URLSearchParams(params)
+    next.set('page', last)
+    setParams(next, { replace: true })
+  }, [page, last, params, setParams])
+  if (page > last) return <footer role="status">Loading last page…</footer>
+  function go(number) {
+    const next = new URLSearchParams(params)
+    next.set('page', number)
+    setParams(next)
+  }
+  return <footer>
+    <span role="status">{total} {noun}{total === 1 ? '' : 's'}{pages > 0 && ' · Page ' + page + ' of ' + pages}</span>
+    <div className="actions">
+      <button className="secondary" disabled={page <= 1} onClick={() => go(page - 1)}><Icon name="back" />Previous</button>
+      <button className="secondary" disabled={page >= pages || page >= 10000} onClick={() => go(page + 1)}>Next<Icon name="arrow" /></button>
+    </div>
+  </footer>
 }
