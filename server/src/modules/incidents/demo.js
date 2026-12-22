@@ -2,7 +2,8 @@ import mongoose from 'mongoose'
 import { env } from '../../config/env.js'
 import { User } from '../users/user.model.js'
 import { Incident, statuses } from './incident.model.js'
-import { assign, report, transition } from './incident.service.js'
+import { evidenceFields, noteFields } from './investigation.js'
+import { appendRecord, assign, report, transition } from './incident.service.js'
 
 if (env.NODE_ENV !== 'development' || !process.env.ADMIN_EMAIL || !process.env.ANALYST_EMAIL) {
   throw new Error('Demo requires development mode, ADMIN_EMAIL and ANALYST_EMAIL')
@@ -32,6 +33,14 @@ try {
         await transition(incident, analyst, { status })
       }
     }
+    const author = target === 'REPORTED' ? admin : analyst
+    const sample = category === 'PHISHING'
+      ? { type: 'URL', title: 'Link in the simulated message', value: 'https://login.example.org/payroll' }
+      : { type: 'IP_ADDRESS', title: 'Observed host', value: affectedAsset }
+    appendRecord(incident, author, 'evidence', evidenceFields.parse(sample))
+    appendRecord(incident, author, 'notes', noteFields.parse({
+      content: 'Reviewed the fictional report for ' + affectedAsset + '. Verify the reported activity with its owner.',
+    }))
     await incident.save()
     created++
   }

@@ -81,8 +81,6 @@
   .queue a { grid-template-columns: auto 1fr; gap: .65rem; }
   .queue a div { grid-column: 1 / -1; }
   .record { display: flex; flex-direction: column; gap: 0; }
-  .record .body { display: contents; }
-  .record .body section:last-child { order: 2; }
 }
 @media (max-width: 36rem) {
   .incidents { margin-top: 1.75rem; }
@@ -95,3 +93,26 @@
 }
 
 .panel .address { color: #52647e; font-size: .87rem; margin-top: .45rem; }
+
+.sections { display: flex; flex-wrap: wrap; gap: .3rem 1.5rem; border-bottom: 1px solid #ccd7e7; margin-bottom: 1.5rem; }
+.sections a { color: #52647e; padding: .7rem 0; border-bottom: 3px solid transparent; text-decoration: none; font-size: .94rem; }
+.sections a:hover, .sections a[aria-current] { color: #194d99; border-color: #235bc3; }
+.incidents > .panel { padding: 1.4rem; }
+.investigation { align-items: start; }
+.investigation .hint, .investigation time { color: #52647e; font-size: .85rem; }
+.investigation .hint { margin-top: .4rem; }
+.investigation ol { padding: 0; margin: 0; list-style: none; }
+.investigation li { padding-top: 1.2rem; margin-top: 1.2rem; border-top: 1px solid #dce3ee; font-size: .93rem; }
+.investigation h3 { font-size: 1rem; margin: 1rem 0 .5rem; }
+.investigation .badge { display: inline-block; margin-right: .4rem; }
+.investigation pre { background: #f3f6fa; border: 1px solid #dce3ee; border-radius: .5rem; white-space: pre-wrap; padding: .85rem; font-size: .9rem; unicode-bidi: plaintext; }
+.investigation .actions button { padding: .4rem .65rem; font-size: .83rem; }
+.investigation footer { padding: 1rem 0 0; margin-top: 1rem; }
+@media (max-width: 58rem) {
+  .investigation { align-items: stretch; }
+  .investigation:has(.empty) aside { order: -1; }
+}
+@media (max-width: 36rem) {
+  .sections { display: grid; grid-template-columns: 1fr 1fr; gap: 0 .5rem; }
+  .sections a { font-size: .86rem; }
+}

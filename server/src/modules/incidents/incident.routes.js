@@ -3,7 +3,8 @@ import { z } from 'zod'
 import { authenticate, requireRole } from '../../middleware/auth.js'
 import { RequestError } from '../../middleware/errorHandler.js'
 import { Incident, categories, severities, statuses } from './incident.model.js'
-import { assign, edit, report, transition, visibility } from './incident.service.js'
+import { evidenceFields, noteFields, recordLimit } from './investigation.js'
+import { appendRecord, assign, edit, report, transition, visibility } from './incident.service.js'
 
 const id = z.string().regex(/^[a-f\d]{24}$/i)
 const text = max => z.string().trim().min(1).max(max)
@@ -61,7 +62,7 @@ incidentRouter.get('/', async (req, res) => {
   res.json({ success: true, data: { items, total, page, limit } })
 })
 
-async function save(res, incident) {
+async function save(res, incident, added) {
   const creating = incident.isNew
   try {
     await incident.save()
@@ -71,6 +72,7 @@ async function save(res, incident) {
     }
     throw error
   }
+  if (added) return res.status(201).json({ success: true, data: { record: added, version: incident.version } })
   await incident.populate(people)
   res.status(creating ? 201 : 200).json({ success: true, data: incident })
 }
@@ -81,7 +83,12 @@ incidentRouter.param('id', async (req, res, next, value) => {
   const missing = new RequestError(404, 'Incident not found')
   if (!id.safeParse(value).success) throw missing
   const lookup = Incident.findOne({ _id: value, ...visibility(req.user) })
-  if (req.method === 'GET' && req.route.path === '/:id') lookup.select('-timeline')
+  const collection = { '/:id/evidence': 'evidence', '/:id/notes': 'notes' }[req.route.path]
+  if (collection) {
+    lookup.select(req.method === 'POST' ? '+' + collection : collection)
+  } else if (req.method === 'GET' || req.method === 'HEAD') {
+    lookup.select(req.route.path === '/:id/timeline' ? 'timeline' : '-timeline')
+  }
   req.incident = await lookup
   if (!req.incident) throw missing
   next()
@@ -102,10 +109,13 @@ function mutate(schema, apply) {
     if (user.role !== 'ADMIN' && !incident.assignedAnalyst?.equals(user._id)) {
       throw new RequestError(403, 'Only the assigned analyst or an administrator can update this incident')
     }
+    if (incident.status === 'CLOSED' && (user.role !== 'ADMIN' || apply !== transition)) {
+      throw new RequestError(403, 'Reopen the incident before making changes')
+    }
     const { version, ...changes } = parse(schema, req.body)
     if (version !== incident.version) throw new RequestError(409, 'Incident changed. Reload before trying again.')
-    await apply(incident, user, changes)
-    await save(res, incident)
+    const added = await apply(incident, user, changes)
+    await save(res, incident, added)
   }
 }
 
@@ -113,3 +123,22 @@ incidentRouter.patch('/:id', mutate(patch, edit))
 incidentRouter.patch('/:id/assign', requireRole('ADMIN'),
   mutate(assignment, (incident, user, changes) => assign(incident, user, changes.assignedAnalyst)))
 incidentRouter.patch('/:id/status', mutate(statusChange, transition))
+
+const pagination = z.strictObject({
+  page: positive(recordLimit).default(1),
+  limit: positive(25).default(10),
+})
+
+for (const [collection, fields] of [['evidence', evidenceFields], ['notes', noteFields]]) {
+  const path = '/:id/' + collection
+  incidentRouter.get(path, (req, res) => {
+    const { page, limit } = parse(pagination, req.query)
+    const records = req.incident[collection]
+    const start = (page - 1) * limit
+    const items = records.slice(start, start + limit)
+    res.json({ success: true, data: { items, total: records.length, page, limit, capacity: recordLimit } })
+  })
+
+  incidentRouter.post(path, mutate(fields.safeExtend({ version }),
+    (incident, user, data) => appendRecord(incident, user, collection, data)))
+}

@@ -1,4 +1,5 @@
 import mongoose from 'mongoose'
+import { evidenceTypes, recordLimit } from './investigation.js'
 
 export const categories = ['PHISHING', 'MALWARE', 'UNAUTHORIZED_ACCESS', 'DATA_EXPOSURE', 'SUSPICIOUS_ACTIVITY', 'OTHER']
 export const severities = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']
@@ -13,6 +14,24 @@ const event = new mongoose.Schema({
   detail: { type: String, required: true },
 }, { _id: false })
 
+const attribution = {
+  author: { ...userRef, required: true },
+  authorName: { type: String, required: true },
+  createdAt: { type: Date, default: Date.now, required: true },
+}
+const evidence = new mongoose.Schema({
+  ...attribution,
+  type: { type: String, enum: evidenceTypes, required: true },
+  title: { type: String, required: true, maxlength: 160 },
+  value: { type: String, required: true, maxlength: 4000 },
+  description: { type: String, maxlength: 1000 },
+})
+const note = new mongoose.Schema({
+  ...attribution,
+  content: { type: String, required: true, maxlength: 3000 },
+})
+const withinLimit = records => records.length <= recordLimit
+
 const schema = new mongoose.Schema({
   title: { type: String, required: true, trim: true, maxlength: 160 },
   description: { type: String, required: true, trim: true, maxlength: 5000 },
@@ -25,11 +44,19 @@ const schema = new mongoose.Schema({
   resolution: { type: String, default: null, maxlength: 3000 },
   resolvedAt: { type: Date, default: null },
   timeline: [event],
+  evidence: { type: [evidence], select: false, validate: withinLimit },
+  notes: { type: [note], select: false, validate: withinLimit },
 }, {
   timestamps: true,
   versionKey: 'version',
   optimisticConcurrency: true,
-  toJSON: { transform: (_, data) => { delete data.timeline } },
+  toJSON: {
+    transform: (_, data) => {
+      delete data.timeline
+      delete data.evidence
+      delete data.notes
+    },
+  },
 })
 
 const newest = { createdAt: -1, _id: -1 }

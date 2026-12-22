@@ -2,7 +2,7 @@
 
 Security Incident Management Platform · Frigga Cloud internship assessment
 
-Phase 3 adds [incident management](#incident-management) to the authenticated React and Express application. The dashboard displays the current account. Administrators can view users. Anyone can check [system status](http://127.0.0.1:5173/health).
+Phase 4 extends [incident management](#incident-management) with [evidence and investigation notes](#evidence-and-investigation-notes). The dashboard displays the current account. Administrators can view users. Anyone can check [system status](http://127.0.0.1:5173/health).
 
 ## Local setup
 
@@ -125,7 +125,7 @@ With local development mode and the existing active accounts, supply only their 
 ADMIN_EMAIL=admin@example.com ANALYST_EMAIL=analyst@example.com npm --prefix server run seed:demo
 ```
 
-The script creates up to three fictional incidents with reserved domains or documentation IP addresses. Fixed ObjectIDs make repeat runs skip existing samples, including edited ones. It never updates accounts or existing incidents. No passwords are needed. This command is manual and development-only.
+The script creates up to three fictional incidents. Each new sample includes evidence and an investigation note using reserved example domains or documentation IP addresses such as login.example.org and 192.0.2.18. Fixed ObjectIDs make repeat runs skip existing samples, including edited ones. Older samples receive no automatic backfill. It never updates accounts or existing incidents. No passwords are needed. This command is manual and development-only.
 
 ### Verify incidents
 
@@ -137,3 +137,58 @@ Run `npm --prefix server test` with local MongoDB available and `npm --prefix cl
 4. As administrator, close and reopen with a reason. Verify the earlier remediation and both actors in the timeline.
 
 Embedded history grows with the incident and is not a tamper-proof audit log. See the [architecture notes](docs/architecture.md) for tradeoffs.
+
+## Evidence and investigation notes
+
+Open an incident and use **Overview**, **Evidence**, **Investigation notes** and **Activity timeline**. Each entry has its own ObjectID, author, author name and server-generated timestamp. Evidence includes a type, title, value and optional description. Notes contain plain text. The API provides no edit or delete routes for these records.
+
+Administrators can read all investigations. Analysts can read incidents they reported or are assigned to. Only administrators and the assigned analyst can append records. An unassigned reporter has read access. Closed incidents remain readable but require administrator reopening before any changes.
+
+### API
+
+| Endpoint | Request |
+| --- | --- |
+| GET /api/incidents/:id/evidence | Optional page and limit |
+| POST /api/incidents/:id/evidence | version, type, title, value and optional description |
+| GET /api/incidents/:id/notes | Optional page and limit |
+| POST /api/incidents/:id/notes | version and content |
+
+Use the full incident ID. GET returns data containing items in insertion order (oldest first), total, page, limit and capacity. Pages start at 1 and go up to 100. The page size defaults to 10 and accepts 1–25. Each incident holds up to 100 evidence records and 100 notes independently.
+
+POST requires the session cookie, configured Origin, X-Sentinel header and current numeric incident version. A successful append returns HTTP 201 with data.record and the updated data.version. For example, the following body adds evidence to an incident at version 3.
+
+```json
+{
+  "version": 3,
+  "type": "IP_ADDRESS",
+  "title": "Source address in the gateway log",
+  "value": "2001:db8::42",
+  "description": "Fictional example"
+}
+```
+
+The next note could use `{"version":4,"content":"Compared the address with the gateway log."}`. Always read the actual returned version. Invalid fields return 400, missing sessions 401, forbidden actions 403, and hidden or missing incidents 404. A stale version or full collection returns 409. On conflict, reload and review the latest records before resubmitting. At capacity, existing records are retained and new additions are refused.
+
+### Input rules
+
+| Field or type | Validation |
+| --- | --- |
+| Title / description | Required title up to 160 characters, optional description up to 1,000 |
+| IP_ADDRESS | IPv4 or IPv6 without a port, zone identifier or CIDR suffix |
+| DOMAIN | Dotted ASCII hostname up to 253 characters, labels up to 63, no leading or trailing hyphens, final label contains a letter |
+| URL | Absolute HTTP or HTTPS URL up to 2,048 characters, with a domain or IP host and no embedded credentials, whitespace or backslashes |
+| FILE_HASH | Hexadecimal MD5 (32 digits), SHA-1 (40) or SHA-256 (64) |
+| LOG_ENTRY / OTHER | Nonblank text up to 4,000 characters. Whitespace is preserved. |
+| Note | Nonblank content up to 3,000 characters |
+
+Values are untrusted. Sentinel performs local format checks only. URLs are plain text. **Copy value** copies the original text when the browser permits clipboard access. Review sensitive data before saving or copying it. The application does not redact secrets or verify the authenticity of a submitted value.
+
+### Verify Phase 4
+
+1. Run `npm --prefix server test` and `npm --prefix client run build` from the repository root. The suite uses sentinel_test and needs no demo seed.
+2. As administrator, open a non-closed incident. Try invalid IPv4 input, then add an IPv6 address and an example URL. Verify the URL is plain text and Copy value preserves it.
+3. As the assigned analyst, add a note. Check the actor and time on each record and confirm the timeline references IDs without copying the contents.
+4. Open the same form in two tabs. Save in one, then submit the stale tab. Expect a conflict. Confirm the unassigned reporter can read but cannot add entries.
+5. Close the incident as administrator, check read-only access and reopen with a reason. Confirm the previous records remain available.
+
+For storage costs, concurrency and the limits of append-only history, see [Phase 4 architecture](docs/architecture.md#phase-4--evidence-and-investigation-notes).

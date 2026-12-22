@@ -1,5 +1,6 @@
 import { useContext, useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useParams, useSearchParams } from 'react-router'
+import Investigation from './Investigation.jsx'
 import { api, Auth } from '../Auth.jsx'
 import { Badge, date, Feedback, IncidentFields, label, reference, statuses, useResource, useSubmit } from './shared.jsx'
 
@@ -63,14 +64,17 @@ function Timeline({ path }) {
   </section>
 }
 
-function Record({ path, refresh }) {
+const sections = { overview: 'Overview', evidence: 'Evidence', notes: 'Investigation notes', timeline: 'Activity timeline' }
+
+function Record({ path, refresh, view, page, setPage }) {
   const { user } = useContext(Auth)
   const { data: item, error } = useResource(path)
   const { submit, pending, error: updateError } = useSubmit()
   const [editing, setEditing] = useState(false)
   if (!item) return <Feedback error={error} />
   const admin = user.role === 'ADMIN'
-  const writable = admin || item.assignedAnalyst?._id === user.id
+  const closed = item.status === 'CLOSED'
+  const writable = !closed && (admin || item.assignedAnalyst?._id === user.id)
 
   function update(suffix) {
     return submit(async fields => {
@@ -86,8 +90,16 @@ function Record({ path, refresh }) {
       <Badge value={item.status} />
     </div>
     <h1>{item.title}</h1>
+    <div className="sections" role="navigation" aria-label="Incident sections">
+      {Object.entries(sections).map(([key, name]) =>
+        <Link key={key} to={'?view=' + key} aria-current={view === key ? 'page' : undefined}>{name}</Link>)}
+    </div>
     {updateError && <Feedback error={updateError} />}
-    <div className="record">
+    {view === 'timeline' && <Timeline path={path} />}
+    {(view === 'notes' || view === 'evidence') &&
+      <Investigation item={item} path={path} collection={view} writable={writable}
+        refresh={refresh} page={page} setPage={setPage} />}
+    {view === 'overview' && <div className="record">
       <div className="body">
         <section className="panel">
           <div className="bar">
@@ -116,24 +128,31 @@ function Record({ path, refresh }) {
             </>}
           </>}
         </section>
-        <Timeline path={path} />
       </div>
       <aside>
-        {admin && <Assignment item={item} pending={pending || editing} onSubmit={update('/assign')} />}
-        {writable ? <Workflow item={item} admin={admin} pending={pending || editing} update={update} /> :
-          <section className="panel">Read only. The assigned analyst or an administrator can update this incident.</section>}
+        {admin && !closed && <Assignment item={item} pending={pending || editing} onSubmit={update('/assign')} />}
+        {(admin || writable) ? <Workflow item={item} admin={admin} pending={pending || editing} update={update} /> :
+          <section className="panel">Read only. {closed ? 'An administrator must reopen this incident.' : 'The assigned analyst or an administrator can update this incident.'}</section>}
       </aside>
-    </div>
+    </div>}
   </>
 }
 
 export default function IncidentDetail() {
   const { id } = useParams()
+  const [params] = useSearchParams()
+  const requested = params.get('view')
+  const view = Object.hasOwn(sections, requested) ? requested : 'overview'
+  return <Detail key={id + view} id={id} view={view} />
+}
+
+function Detail({ id, view }) {
+  const [page, setPage] = useState(1)
   const [revision, setRevision] = useState(0)
   return <main className="incidents">
     <Link to="/incidents">← Incidents</Link>
     {/^[a-f\d]{24}$/i.test(id) ?
-      <Record key={id + revision} path={'incidents/' + id} refresh={() => setRevision(value => value + 1)} /> :
+      <Record key={revision} view={view} page={page} setPage={setPage} path={'incidents/' + id} refresh={() => setRevision(value => value + 1)} /> :
       <div role="alert">Incident not found.</div>}
   </main>
 }

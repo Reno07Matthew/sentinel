@@ -104,3 +104,32 @@ No route edits or deletes events. History is not tamper-proof forensic storage. 
 ### Development and verification
 
 See the [incident setup, demo and verification guide](../README.md#incident-management) for request fields, configuration and manual steps. The opt-in development demo checks both account emails and roles and inserts only missing fictional samples. Its simulated events use those accounts. Tests do not use the demo script. They authenticate generated users against sentinel_test, scope cleanup to fixture owners, exercise both role boundaries and race two edits against one version.
+
+## Phase 4 · Evidence and investigation notes
+
+The incidents module embeds two Mongoose subdocument arrays. Older incidents read as empty collections without a migration. Each subdocument gets its own ObjectID, an author reference from the authenticated session, a snapshot of the author's name and a creation timestamp. Evidence adds type, title, value and optional description. Notes add content. The model excludes both arrays from normal reads and strips them during incident JSON serialization.
+
+### Request boundaries
+
+| Relative path | GET | POST |
+| --- | --- | --- |
+| /api/incidents/:id/evidence | Chronological evidence page | Append a validated evidence subdocument and EVIDENCE_ADDED |
+| /api/incidents/:id/notes | Chronological note page | Append a validated note subdocument and INVESTIGATION_NOTE_ADDED |
+
+Both routes reuse the incident visibility lookup. Administrators see all records. Analysts can read records for reported or assigned incidents. A hidden or nonexistent incident returns 404 before write checks. Only an administrator or current assignee may add records. A visible reporter without assignment receives 403. Closed incidents permit only an administrator's reopen action. Existing authentication, session-version checks, role checks, CSRF protection and no-store responses apply.
+
+The router accepts only page (1–100) and limit (1–25, default 10) for GET. It selects the requested array and returns a bounded slice and count. POST uses strict Zod objects, so client-supplied author, timestamp, identifiers, operators and extra fields are rejected. The collection name comes from a server-defined route. Neither the general incident PATCH nor any investigation endpoint accepts replacement arrays, edits or deletion.
+
+### Integrity and validation
+
+The submitted version must match the incident version read by the server. The service appends one subdocument and one timeline event. Mongoose optimistic concurrency protects the single document save against intervening edits, reassignment or closure. The timeline contains the event type, actor, timestamp and new record ID only. Evidence values, descriptions, titles and note bodies stay out of events. A stale write fails with 409 and commits neither change.
+
+Node's net.isIP validates IPv4 and IPv6 without zones. Domain validation checks the length and characters of each DNS label and requires a dotted hostname. The URL parser accepts HTTP or HTTPS with a domain or IP host, without credentials. File hashes must contain exactly 32, 40 or 64 hexadecimal digits. Hashes are recorded as supplied indicators. No hash computation, lookup or network request is involved. The React UI renders text, preserves multiline values, and writes to the clipboard only on request.
+
+Titles are capped at 160 characters, descriptions at 1,000, domain names at 253, URL values at 2,048, other text values at 4,000 and notes at 3,000. Limits use JavaScript string length. The API rejects a 101st record in either collection with 409. It never evicts earlier records. See the [request examples and test procedure](../README.md#evidence-and-investigation-notes).
+
+### Trade-offs
+
+Embedding keeps activity and investigation data atomic on standalone MongoDB. Each paged read still loads the requested bounded array before slicing. Every addition changes the incident version, so even independent edits can conflict. The limits bound new investigation data, while the existing lifecycle timeline still grows. There is no archive, automatic redaction, tamper-proof storage or chain-of-custody guarantee. Privileged database access remains outside the API's append-only controls.
+
+The optional development demo creates records for new samples only. It uses the existing configured accounts with fictional data from reserved example domains and documentation address ranges. Repeated runs skip existing incident IDs, including pre-Phase 4 samples.

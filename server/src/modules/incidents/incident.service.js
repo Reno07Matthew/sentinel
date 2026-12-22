@@ -1,5 +1,6 @@
 import { RequestError } from '../../middleware/errorHandler.js'
 import { User } from '../users/user.model.js'
+import { recordLimit } from './investigation.js'
 import { Incident, statuses } from './incident.model.js'
 
 export function visibility(user) {
@@ -74,4 +75,14 @@ export async function transition(incident, user, { status, resolution, reason })
   }
   incident.status = status
   record(incident, user, type, detail)
+}
+
+export function appendRecord(incident, user, collection, fields) {
+  const records = incident[collection]
+  if (records.length >= recordLimit) throw new RequestError(409, 'Investigation record limit reached')
+  records.push({ ...fields, author: user._id, authorName: user.name })
+  const added = records.at(-1)
+  const type = collection === 'evidence' ? 'EVIDENCE_ADDED' : 'INVESTIGATION_NOTE_ADDED'
+  record(incident, user, type, 'Record ' + added.id)
+  return added
 }

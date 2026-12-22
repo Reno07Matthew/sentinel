@@ -296,3 +296,166 @@ test('search and pagination enforce inclusive upper bounds and reject fractional
     await analyst.get(base).query(invalid).expect(400)
   }
 })
+
+const evidence = { type: 'IP_ADDRESS', title: 'Observed host', value: '192.0.2.31', description: 'Private detail' }
+const note = { content: 'Confirmed the alert with the system owner.' }
+const add = (client, item, collection, data) => client.post(path(item) + '/' + collection)
+  .set(headers).send({ ...data, version: item.version })
+
+test('assigned analyst and admin append attributed records without leaking contents to the timeline or overview', async () => {
+  const item = (await assign(await create()).expect(200)).body.data
+  const result = (await add(analyst, item, 'evidence', evidence).expect(201)).body.data
+  expect(result.version).toBe(item.version + 1)
+  expect(result.record).toMatchObject({
+    ...evidence, author: accounts[1].id, authorName: accounts[1].name,
+    createdAt: expect.any(String), _id: expect.stringMatching(/^[a-f\d]{24}$/),
+  })
+  const next = { ...item, version: result.version }
+  const saved = (await add(admin, next, 'notes', note).expect(201)).body.data
+  expect(saved.record).toMatchObject({ ...note, author: accounts[0].id, createdAt: expect.any(String) })
+  expect(saved.record._id).not.toBe(result.record._id)
+  const events = await history(analyst, item)
+  expect(events.slice(-2)).toMatchObject([
+    { type: 'EVIDENCE_ADDED', actor: accounts[1].id, detail: expect.stringContaining(result.record._id) },
+    { type: 'INVESTIGATION_NOTE_ADDED', actor: accounts[0].id, detail: expect.stringContaining(saved.record._id) },
+  ])
+  const detail = await admin.get(path(item)).expect(200)
+  expect(detail.body.data.version).toBe(saved.version)
+  const list = await analyst.get(base).query({ search: prefix }).expect(200)
+  for (const text of [JSON.stringify(events), detail.text, list.text]) {
+    for (const secret of [evidence.value, evidence.title, evidence.description, note.content]) {
+      expect(text).not.toContain(secret)
+    }
+  }
+  await patch(admin, { ...item, version: saved.version }, '', { severity: 'LOW' }).expect(200)
+  expect((await analyst.get(path(item) + '/evidence')).body.data.items).toEqual([result.record])
+  expect((await analyst.get(path(item) + '/notes')).body.data.items).toEqual([saved.record])
+})
+
+test.each([
+  ['IP_ADDRESS', ['203.0.113.9', '2001:db8::1'], ['256.1.2.3', '01.1.2.3', '::gg', '192.0.2.0/24', 'fe80::1%eth0']],
+  ['DOMAIN', ['mail.example.org', 'host-1.example.org'], ['localhost', 'a..com', '-bad.test', 'x_.test', 'a-.org', '192.0.2.1', 'x'.repeat(64) + '.org']],
+  ['URL', ['http://example.org', 'https://[2001:db8::1]/a?q=1'], ['file:///tmp', 'javascript:alert(1)', 'https:///bad', 'https://a b.test', 'http://-bad.org', 'https://u:p@example.org', 'https://example.org/' + 'x'.repeat(2048)]],
+  ['FILE_HASH', [32, 40, 64].map(size => 'Ab09'.repeat(size / 4)), ['a'.repeat(31), 'z'.repeat(40), 'b'.repeat(65)]],
+  ['LOG_ENTRY', ['  event\n  <script>alert(1)</script>'], ['   ', 'x'.repeat(4001)]],
+  ['OTHER', ['<b>untrusted</b>'], ['\n', 'x'.repeat(4001)]],
+])('validates %s evidence without rewriting the original value', async (type, valid, invalid) => {
+  const item = await create()
+  for (const value of invalid) await add(admin, item, 'evidence', { ...evidence, type, value }).expect(400)
+  for (const value of valid) {
+    const { body } = await add(admin, item, 'evidence', { ...evidence, type, value }).expect(201)
+    expect(body.data.record.value).toBe(value)
+    item.version = body.data.version
+  }
+  expect(await history(admin, item)).toHaveLength(1 + valid.length)
+})
+
+test('strict schemas reject unknown types, oversized records, operators and direct array replacement', async () => {
+  const item = await create()
+  for (const change of [{ type: 'OTHER_BAD' }, { title: ' ' }, { title: 'x'.repeat(161) },
+    { description: 'x'.repeat(1001) }, { value: { $gt: '' } }]) {
+    await add(admin, item, 'evidence', { ...evidence, ...change }).expect(400)
+  }
+  for (const content of [' ', 'x'.repeat(3001), { $ne: null }]) {
+    await add(admin, item, 'notes', { content }).expect(400)
+  }
+  await patch(admin, item, '', { notes: [], evidence: [] }).expect(400)
+  await post(admin, { ...fields, notes: [note] }).expect(400)
+  expect(await history(admin, item)).toHaveLength(1)
+})
+
+test.each([['evidence', evidence], ['notes', note]])('%s enforces visibility, attribution and CSRF', async (collection, data) => {
+  const item = await create(other)
+  const url = path(item) + '/' + collection
+  await request(app).get(url).expect(401)
+  await add(request(app), item, collection, data).expect(401)
+  await analyst.get(url).expect(404)
+  await add(analyst, item, collection, data).expect(404)
+  await admin.get(base + '/' + new mongoose.Types.ObjectId() + '/' + collection).expect(404)
+  await other.get(url).expect(200)
+  await add(other, item, collection, data).expect(403)
+  const body = { ...data, version: item.version }
+  await admin.post(url).set('Origin', env.APP_ORIGIN).send(body).expect(403)
+  await admin.post(url).set(headers).set('Origin', 'https://foreign.example').send(body).expect(403)
+  for (const extra of [{ author: accounts[2].id }, { createdAt: new Date() }, { _id: item._id }, { authorName: 'Fake' }]) {
+    await add(admin, item, collection, { ...data, ...extra }).expect(400)
+  }
+  const assigned = (await assign(item).expect(200)).body.data
+  const added = (await add(analyst, assigned, collection, data).expect(201)).body.data
+  expect((await other.get(url)).body.data.items).toEqual([added.record])
+  await add(other, { ...item, version: added.version }, collection, data).expect(403)
+  await admin.patch(url).set(headers).send(body).expect(404)
+  await admin.delete(url).set(headers).expect(404)
+})
+
+test('closed incidents stay readable and reject writes until reopened', async () => {
+  let item = (await assign(await create()).expect(200)).body.data
+  for (const status of ['TRIAGED', 'INVESTIGATING', 'CONTAINED', 'RESOLVED', 'CLOSED']) {
+    const extra = status === 'RESOLVED' ? { resolution: 'Revoked stale credentials' } : {}
+    item = (await move(admin, item, status, extra).expect(200)).body.data
+  }
+  for (const client of [admin, analyst]) {
+    await client.get(path(item) + '/notes').expect(200)
+    await client.get(path(item) + '/evidence').expect(200)
+    await add(client, item, 'evidence', evidence).expect(403)
+    await add(client, item, 'notes', note).expect(403)
+    await patch(client, item, '', { severity: 'LOW' }).expect(403)
+  }
+  await assign(item, 2).expect(403)
+  item = (await move(admin, item, 'INVESTIGATING', { reason: 'New information' }).expect(200)).body.data
+  await add(analyst, item, 'notes', note).expect(201)
+})
+
+test('evidence racing a detail update commits exactly one change with its event', async () => {
+  const item = await create()
+  const [append, update] = await Promise.all([
+    add(admin, item, 'evidence', evidence), patch(admin, item, '', { severity: 'CRITICAL' }),
+  ])
+  const won = append.status === 201
+  expect([append.status, update.status]).toEqual(won ? [201, 409] : [409, 200])
+  await add(admin, item, 'notes', note).expect(409)
+  const saved = await Incident.findById(item._id).select('+evidence +notes')
+  expect(saved.version).toBe(item.version + 1)
+  expect(saved.notes).toHaveLength(0)
+  expect(saved.evidence).toHaveLength(won ? 1 : 0)
+  expect(saved.severity).toBe(won ? 'HIGH' : 'CRITICAL')
+  expect(saved.timeline.map(event => event.type)).toEqual(['CREATED', won ? 'EVIDENCE_ADDED' : 'SEVERITY_CHANGED'])
+})
+
+test.each([['evidence', evidence], ['notes', note]])('%s has bounded chronological pages and refuses overflow', async (collection, data) => {
+  const item = await create()
+  const url = path(item) + '/' + collection
+  const fixture = await Incident.findById(item._id).select('+' + collection)
+  for (let i = 0; i < 99; i++) {
+    fixture[collection].push({ ...data, author: accounts[0]._id, authorName: accounts[0].name })
+  }
+  await fixture.save()
+  item.version = fixture.version
+  const { body } = await add(admin, item, collection, data).expect(201)
+  item.version = body.data.version
+  await add(admin, item, collection, data).expect(409)
+  const last = await admin.get(url + '?page=4&limit=25').expect(200)
+  expect(last.body.data).toMatchObject({ total: 100, page: 4, limit: 25 })
+  expect(last.body.data.items).toHaveLength(25)
+  expect(last.body.data.items.at(-1)).toEqual(body.data.record)
+  expect((await admin.get(url)).body.data.items[0]._id).toBe(fixture[collection][0].id)
+  for (const query of ['limit=26', 'page=0', 'page=1.2', 'page=101', 'author=x']) {
+    await admin.get(url + '?' + query).expect(400)
+  }
+  expect(await history(admin, item)).toHaveLength(2)
+})
+
+test('pre-investigation incidents read as empty and accept the first append without migration', async () => {
+  const item = await create()
+  await Incident.updateOne({ _id: item._id }, { $unset: { notes: 1, evidence: 1 } })
+  for (const [collection, data] of [['notes', note], ['evidence', evidence]]) {
+    const url = path(item) + '/' + collection
+    await admin.head(url).expect(200)
+    expect((await admin.get(url).expect(200)).body.data.items).toEqual([])
+    await admin.post(url).set(headers).send(data).expect(400)
+    const response = await add(admin, item, collection, data).expect(201)
+    item.version = response.body.data.version
+    expect((await admin.get(url)).body.data.items).toEqual([response.body.data.record])
+  }
+  expect(item.version).toBe(2)
+})
