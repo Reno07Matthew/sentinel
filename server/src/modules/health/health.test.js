@@ -3,8 +3,8 @@ import request from 'supertest'
 import mongoose from 'mongoose'
 import { app } from '../../app.js'
 
-vi.mock('mongoose', () => ({
-  default: { connection: { readyState: 0, db: { command: vi.fn() } } },
+vi.mock('mongoose', async importOriginal => ({
+  default: { ...(await importOriginal()).default, connection: { readyState: 0, db: { command: vi.fn() } } },
 }))
 
 const connection = mongoose.connection

@@ -19,11 +19,11 @@ header, dl div, footer, p {
   align-items: center;
 }
 
-header { font-size: 1.25rem; font-weight: 700; }
-svg { color: #235bc3; }
-h1 { margin: 2rem 0 1rem; letter-spacing: -.035em; }
 
-section {
+svg { color: #528afa; }
+h1 { margin: .35rem 0 1rem; letter-spacing: -.035em; }
+
+section, form {
   background: white;
   border: 1px solid #dce3ee;
   border-radius: 1rem;
@@ -63,5 +63,42 @@ button {
   cursor: pointer;
 }
 button:hover:enabled { background: #153a85; }
-button:focus-visible { outline: 3px solid #3274ea; outline-offset: 3px; }
+:focus-visible { outline: 3px solid #3274ea; outline-offset: 3px; }
 button:disabled { background: #586e8f; cursor: wait; }
+
+header {
+  background: #10233e;
+  padding: 1rem max(4%, (100% - 70rem) / 2);
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+a { color: #204fa9; font-weight: 600; }
+header a { color: #c9d6ea; text-decoration: none; }
+.brand, nav { display: flex; align-items: center; gap: .65rem; }
+.brand { color: white; font-size: 1.28rem; letter-spacing: -.03em; }
+nav { gap: 1.4rem; font-size: .9rem; flex-wrap: wrap; }
+nav a:hover, nav .active { color: white; text-decoration: underline #77a9ff 2px; text-underline-offset: .5rem; }
+nav button { padding: .48rem .85rem; background: #263f61; }
+main { overflow-wrap: anywhere; }
+small { font: 700 .75rem/1.4 system-ui; color: #2856ac; text-transform: uppercase; letter-spacing: .13em; }
+.login { max-width: 30rem; }
+form { padding: clamp(1.4rem, 5vw, 2.4rem); }
+label, input { display: block; font-size: .94rem; }
+label { font-weight: 600; margin-top: 1.25rem; }
+input { width: 100%; padding: .8rem; margin-top: .4rem; border: 1px solid #a6b4c9; border-radius: .45rem; font-size: 1rem; }
+form button { margin-top: 1.65rem; width: 100%; }
+div[role="alert"] { background: #ffebe8; color: #941d12; padding: 1rem; }
+form [role="alert"] { margin-top: 1rem; }
+.users { max-width: 56rem; }
+table { width: 100%; text-align: left; border-collapse: collapse; font-size: .88rem; }
+thead { background: #eaf1ff; }
+th, td { padding: 1rem; border-bottom: 1px solid #e6ebf2; }
+th span { display: block; color: #52647e; font-weight: 400; }
+strong { padding: .25rem .55rem; border-radius: .4rem; }
+@media (max-width: 38rem) {
+  nav { gap: .8rem; font-size: .82rem; }
+  nav button { padding: .4rem; }
+  th, td { padding: .65rem .4rem; font-size: .75rem; }
+  th:first-child { width: 49%; }
+  strong { padding: .2rem; }
+}

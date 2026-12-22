@@ -47,3 +47,26 @@ The sandbox blocked Supertest from listening on loopback (`EPERM`). With loopbac
 The developer independently verified the revised application and reported that all six backend tests passed and the frontend production build succeeded in 673 ms. Both the backend and frontend servers were operational, and the developer confirmed live application connectivity.
 
 The live failure and recovery test remains unverified.
+
+## Phase 2 authentication and RBAC
+
+Codex added Argon2id login, 30-minute JWT cookies, CSRF checks, protected routes, administrator-only user listing and repeatable seeding. Before security review, Codex ran 18 passing backend tests and a successful frontend build. A Chromium check with temporary test accounts covered sign-in, restored sessions, role restrictions, logout and simulated health request failure and recovery. These were automated checks by Codex.
+
+## Code0 Security Reviewer findings and Codex remediation
+
+- **SEC-01** · Existing sessions could gain privileges after a promotion. Codex added role and sessionVersion claims, compared both against the active database record and centralized security updates in `changeAccountSecurity`. The update increments the version atomically with role, activation or password hash changes. Legacy accounts default to zero. Old cookies require sign-in again. No credential reset or development account update was needed.
+- **SEC-02** · IP-only limits left individual accounts exposed to attempts from several addresses. Codex retained the IP limit and added five failed or pending attempts per normalized email in a fixed 15-minute window. Reservations precede expensive work. Success clears previous failures, timers expire entries and the map holds at most 10,000 identifiers. Existing and unknown addresses follow the same path.
+- **SEC-03** · A partial seed could reuse a stored password when the supplied value for the existing account differed. Codex added Argon2id verification against the existing counterpart before creating the missing account. The script preserves existing credentials.
+
+## Automated verification by Codex after remediation
+
+- `npm --prefix server test` passed 34 tests in five files in 3.38 seconds, retaining the original 18 cases with the new session policy. Integration writes used only the loopback sentinel_test database. Coverage includes promotion, demotion, deactivation, reactivation, legacy accounts, password changes, deletion, invalid JWT claims and signing keys, CSRF rejection, throttling and partial seeding.
+- The first combined capacity and expiry test exceeded the five-second test timeout while advancing 10,000 fake timers. Codex separated the capacity and expiry checks and reran the suite without increasing the timeout.
+- `npm --prefix client run build` succeeded in 804 ms with 41 modules transformed.
+- Fresh `npm --prefix server audit` and `npm --prefix client audit` runs each reported zero known vulnerabilities at the time of the checks.
+
+## Remaining limitations and independent verification
+
+Independent developer verification of the security fixes is pending. The earlier Phase 1 sign-off applies only to Phase 1. No post-remediation browser check was performed. Existing accounts can sign in with their current passwords. Sessions issued before remediation must sign in again.
+
+Direct writes can bypass the session version increment. Logout clears the browser cookie without revoking copied tokens individually. The in-memory limiter resets on restart, is local to one process and can temporarily block legitimate users under saturation. Seeding checks only the configured pair and assumes sequential provisioning. See [architecture](architecture.md) for details.
