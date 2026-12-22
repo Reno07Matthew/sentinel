@@ -238,6 +238,5 @@ Code0 and Codex contributed at different stages. The developer reviewed proposal
 - Investigation records have per incident caps; there is no file upload, external threat intelligence, automated scanning or global authentication audit.
 - Dashboard and audit are read snapshots. Deep offset pagination can cost more as data grows.
 - The production deployment, physical device testing and independent developer verification are not represented as completed here.
-- **Demonstration video URL: pending.** No video URL was supplied.
 
 See [architecture and tradeoffs](docs/architecture.md) and the [detailed AI development log](docs/ai-development-log.md) for more context.
