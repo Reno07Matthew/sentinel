@@ -1,50 +1,151 @@
 # Sentinel
 
-Security Incident Management Platform · Frigga Cloud internship assessment
+**Security Incident Management Platform**  
+Frigga Cloud Software Developer Intern assessment
 
-Sentinel supports secure sign-in, role-based access, [incident management](#incident-management), [evidence and investigation notes](#evidence-and-investigation-notes), and [dashboard analytics and incident audit logs](#dashboard-and-audit-log). Administrators can also view users. Anyone can check [system status](http://127.0.0.1:5173/health).
+Sentinel is a MERN application for reporting and coordinating security incidents. It provides role based access for administrators and analysts, structured evidence and investigation notes, incident activity history, scoped dashboard analytics and an administrator incident audit view.
 
-Signed-in navigation moves from the sidebar to the top on smaller screens. Use the moon or sun button to change themes. The only preference saved in local storage is `sentinel-theme` (`light` or `dark`). Authentication stays in the HttpOnly cookie. Keyboard users can press Tab, then Enter on “Skip to content” to bypass navigation.
+## The problem
 
-## Local setup
+Security teams need a shared place to report suspicious activity, assign ownership and move incidents through a consistent response process. Without a central workflow, reports can be missed, access can be overly broad and important investigation context can be difficult to find. Sentinel demonstrates a small, locally runnable incident workflow with server enforced permissions and a readable history.
 
-Use Node.js 24, npm and a running standalone MongoDB on this machine. Run commands from the repository root.
+## Features
+
+- Cookie based authentication with administrator and analyst roles.
+- Incident reporting, filtering, assignment, lifecycle controls and optimistic concurrency.
+- Append only typed evidence and investigation notes with input validation.
+- Embedded incident activity history and an administrator only global incident audit view.
+- MongoDB derived, role scoped dashboard analytics.
+- Responsive light and dark interfaces. The theme preference alone is saved in browser storage.
+- Public API and MongoDB health status.
+
+### Screenshots
+
+Screenshots show representative application screens. The accounts and incident content in them are examples.
+
+| Dashboard | Incident queue |
+| --- | --- |
+| ![Sentinel dashboard](docs/screenshots/dashboard.png) | ![Incident list](docs/screenshots/incidents.png) |
+
+| Incident detail | Evidence |
+| --- | --- |
+| ![Incident detail](docs/screenshots/incidents-detail.png) | ![Incident evidence](docs/screenshots/evidence.png) |
+
+| Administrator audit log |
+| --- |
+| ![Audit log](docs/screenshots/audit-log.png) |
+
+## Technology
+
+| Technology | Purpose |
+| --- | --- |
+| React 19 and React Router | Single page interface and protected navigation |
+| Node.js 24 and Express 5 | Same origin JSON API and modular feature routes |
+| MongoDB and Mongoose | User, incident and embedded investigation records |
+| Zod | Environment, body and query validation |
+| Argon2id and JWT | Password hashes and short lived signed sessions |
+| Supertest and Vitest | Backend route and integration tests |
+| Vite | Development server, API proxy and production build |
+
+## Architecture
+
+The application is a feature based modular monolith. Vite proxies browser API calls to Express on the same origin. Express authenticates requests and applies resource scope before MongoDB operations.
+
+```mermaid
+flowchart LR
+  B[Browser<br/>React and Router] -->|Same origin /api, cookie and CSRF header| V[Vite dev proxy]
+  V --> E[Express API]
+  E --> A[Auth and session middleware]
+  E --> I[Incidents module]
+  E --> D[Dashboard module]
+  E --> L[Audit module]
+  E --> H[Health module]
+  A --> U[(MongoDB)]
+  I --> U
+  D --> U
+  L --> U
+  H --> U
+```
+
+For deployment, serve the built client with an SPA fallback and proxy `/api` to Express over the same origin. Vite's proxy applies only during development.
+
+## Data model
+
+MongoDB ObjectIDs are canonical record identifiers. The UI's short `INC-` reference is derived from an incident ObjectID and is only a display aid.
+
+- **User** — name, normalized unique email, Argon2id password hash, `ADMIN` or `ANALYST` role, active state, session version and timestamps.
+- **Incident** — title, description, category, severity, status, affected asset, reporter and nullable assigned analyst references, current resolution, resolved timestamp, timestamps and optimistic concurrency version.
+- **Embedded timeline events** — actor reference/name snapshot, event type, timestamp and safe change details. Incident and event changes save atomically in one document.
+- **Embedded evidence** — ObjectID, type, title, value, optional description, author reference/name and timestamp.
+- **Embedded investigation notes** — ObjectID, content, author reference/name and timestamp.
+
+Administrators can view all incidents and manage assignments and closure/reopening. Analysts can view incidents they reported or that are assigned to them, and can update assigned incidents. Evidence and notes are append only. Only administrators and assigned analysts may add them. Closed incidents are read only until reopened by an administrator.
+
+## Repository layout
+
+```text
+client/
+  src/                 React application, shared UI, incident and reporting features
+  package.json
+  package-lock.json
+server/
+  src/config/          Environment and MongoDB connection
+  src/middleware/      Authentication, CSRF and errors
+  src/modules/         Auth, users, incidents, dashboard, audit and health
+  package.json
+  package-lock.json
+docs/
+  architecture.md      Detailed architecture and tradeoffs
+  ai-development-log.md Code0, Codex and developer activity record
+  screenshots/         README screenshots
+```
+
+## Prerequisites
+
+- Node.js 24 and npm.
+- A local standalone MongoDB instance listening on loopback port 27017.
+- Open local ports 5000 and 5173.
+
+Tests are guarded to use only `mongodb://127.0.0.1:27017/sentinel_test`. Development uses `mongodb://127.0.0.1:27017/sentinel`.
+
+## Install and configure
+
+Run from the repository root of a fresh clone:
 
 ```sh
 npm --prefix server ci
 npm --prefix client ci
-cp -n server/.env.example server/.env
+cp server/.env.example server/.env
 openssl rand -hex 32
 ```
 
-Save the generated value as `JWT_SECRET` in the ignored `server/.env`. Generate it once per environment. If upgrading from Phase 1, merge the new settings from [server/.env.example](server/.env.example) into the existing file. Never put secrets in client variables, logs or Git.
+Replace the JWT placeholder in ignored `server/.env` with the output from `openssl rand -hex 32`. Do not commit `.env` files or place secrets in client configuration.
 
-| Server setting | Local value or requirement |
+| Variable | Local development value |
 | --- | --- |
-| PORT | 5000, matching the Vite proxy |
-| MONGODB_URI | `mongodb://127.0.0.1:27017/sentinel` or the same URI with localhost |
-| NODE_ENV | development |
-| APP_ORIGIN | `http://127.0.0.1:5173` exactly, without a trailing slash |
-| JWT_SECRET | 32 random bytes as 64 hexadecimal characters. Validation rejects malformed keys and keys with fewer than ten distinct hex digits. |
+| `PORT` | `5000` |
+| `MONGODB_URI` | `mongodb://127.0.0.1:27017/sentinel` |
+| `NODE_ENV` | `development` |
+| `APP_ORIGIN` | `http://127.0.0.1:5173` exactly |
+| `JWT_SECRET` | 64 hex characters from 32 random bytes |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Set only for initial account seeding |
+| `ANALYST_EMAIL`, `ANALYST_PASSWORD` | Set only for initial account seeding |
 
-## Create the initial accounts
+The Zod schema requires an HTTPS origin in production and restricts MongoDB URIs to the local Sentinel database. Test mode selects the isolated test database and generated test secret.
 
-Supply these four variables in the server environment or temporarily in `server/.env`. Use distinct email addresses and different randomly generated passwords of 15–256 characters. Keep them in a password manager.
+## Seed accounts
 
-| Name and role | Email variable | Password variable |
-| --- | --- | --- |
-| Administrator (ADMIN) | ADMIN_EMAIL | ADMIN_PASSWORD |
-| Analyst (ANALYST) | ANALYST_EMAIL | ANALYST_PASSWORD |
+Add distinct administrator and analyst emails and unique passwords of 15–256 characters to `server/.env`, then run:
 
 ```sh
 npm --prefix server run seed
 ```
 
-The script validates both inputs, waits for the unique index and hashes passwords with Argon2id. It skips matching active accounts without changing credentials and fails on a conflicting role or inactive account. If one account is missing, its password must differ from the other configured account’s stored password. Run only one seed process at a time. A new email creates a new account. Writes are sequential, so rerun with the same addresses after resolving a partial failure. Remove seed variables after use. The API needs only the five runtime settings above.
+The script creates missing accounts and hashes passwords with Argon2id. Existing matching active accounts are left intact. Conflicting roles, inactive accounts or reused configured passwords cause the seed to fail. It never silently resets credentials. Remove the temporary seed variables after use.
 
 ## Run
 
-Use separate terminals for the API and UI.
+Start the API and frontend in separate terminals:
 
 ```sh
 npm --prefix server run dev
@@ -54,193 +155,89 @@ npm --prefix server run dev
 npm --prefix client run dev
 ```
 
-Open [Sentinel](http://127.0.0.1:5173/). Use the exact configured origin. Vite proxies relative `/api` requests to Express. Both listeners use IPv4 loopback.
+Open <http://127.0.0.1:5173>. The API listens on port 5000 and Vite proxies `/api` requests. Sign in with a seeded account.
 
-## API
+## Optional fictional demo data
 
-Successful JSON responses contain `success: true` and `data`. Errors normally contain `success: false` and `error`. Degraded health includes diagnostic data. User data contains only id, name, email, role and active.
-
-| Method and path | Access | Result |
-| --- | --- | --- |
-| GET /api/health | Public | 200 healthy or 503 degraded |
-| POST /api/auth/login | Public, CSRF checked | JSON email and password. 200 sets cookie and returns user, 400 invalid body, 401 generic failure, 429 rate limit |
-| GET /api/auth/me | Active session | 200 current user or 401 |
-| POST /api/auth/logout | CSRF checked, idempotent | 204 clears cookie even after expiry |
-| GET /api/dashboard/summary | Active session | 200 scoped totals, distributions, seven UTC days and up to five recent incidents |
-| GET /api/audit-logs | ADMIN | 200 filtered incident activity page, 403 for analysts |
-| GET /api/users | ADMIN | 200 user array, 401 unauthenticated, 403 insufficient role |
-
-Both POSTs require the exact `Origin` and `X-Sentinel: 1` headers or return 403. Send JSON, using an empty object for logout. The browser supplies Origin and manages the HttpOnly cookie. Logout with a valid session also requires `X-Expected-User` set to the current user ID. Login counts up to ten client failures or pending requests per IP and five failed or pending attempts per normalized email per 15-minute window. Successful logins and server errors release the IP reservation. Earlier Phase 2 cookies require a fresh sign-in. Existing accounts need no reset or reseeding.
-
-## Verify independently
-
-```sh
-npm --prefix server test
-npm --prefix client run build
-curl -i http://127.0.0.1:5000/api/health
-curl -i http://127.0.0.1:5173/api/health
-curl -i http://127.0.0.1:5173/api/auth/me
-curl -i -X POST http://127.0.0.1:5173/api/auth/logout
-```
-
-Tests need local MongoDB and loopback socket access. Vitest uses only `mongodb://127.0.0.1:27017/sentinel_test`, a generated test secret and temporary accounts. No seed or development credentials are required. The build writes `client/dist`. Expect healthy responses on both ports, 401 without a session and 403 for the POST without CSRF headers.
-
-1. Visit /users signed out. Confirm redirection to login. Try a wrong password, then sign in as administrator. Reload the dashboard and open Users.
-2. Inspect the login response in browser developer tools. Check HttpOnly, SameSite=Strict and a 30-minute cookie lifetime. Check that neither browser storage area contains a JWT and no response contains passwordHash.
-3. Sign out and reload. Sign in as analyst. Visit /users directly and confirm access denied. In the browser console run `await fetch('/api/users').then(r => r.status)` and expect 403 from Express.
-4. On /health, try Refresh while offline and confirm Unknown. Restore networking and choose Try again. Check both narrow and wide layouts.
-5. After 30 minutes, reload a protected page and confirm sign-in is required again.
-
-For HTTPS deployment, set NODE_ENV=production and APP_ORIGIN to the exact HTTPS origin. Serve the built client with an index.html fallback for React routes and proxy /api to Express on the same origin. Vite's development proxy is absent from the build. Review [architecture and limitations](docs/architecture.md) before deployment.
-
-See also the [AI development log](docs/ai-development-log.md).
-
-## Incident management
-
-Open [Incidents](http://127.0.0.1:5173/incidents) after signing in. Report a title, description, category, severity and affected asset. The API records the reporter and timestamps. The short INC reference is a display aid derived from the last eight ObjectID digits. Share the detail URL for the full identifier.
-
-| Action | ADMIN | ANALYST |
-| --- | --- | --- |
-| Report | Yes | Yes |
-| List, search, read and view activity | All | Reported by or assigned to this account |
-| Edit details and advance through resolution | All | Assigned only |
-| Assign or reassign | Active analysts only | No |
-| Close or reopen | Yes | No |
-
-The workflow is REPORTED → TRIAGED → INVESTIGATING → CONTAINED → RESOLVED → CLOSED. Triage requires an active analyst. To resolve, describe the remediation in at least two words and 12 characters. An administrator may reopen RESOLVED or CLOSED with a reason. The incident returns to INVESTIGATING and previous remediation remains in its timeline.
-
-| Method and route | Input and result |
-| --- | --- |
-| GET /api/incidents | Optional search, severity, status, category, page (1–10000), limit (1–50, default 10). Returns items, total, page and limit. |
-| POST /api/incidents | title, description, affectedAsset, category, severity. Returns 201 with data._id. Optional Idempotency-Key accepts a UUID. |
-| GET /api/incidents/:id | Current incident, populated reporter and assignee names and version |
-| PATCH /api/incidents/:id | version and changed report fields only |
-| PATCH /api/incidents/:id/assign | version and assignedAnalyst as an active analyst's full ObjectID |
-| PATCH /api/incidents/:id/status | version, status and, when applicable, resolution or reason |
-| GET /api/incidents/:id/timeline | Ordered activity with actor, type, timestamp and change detail |
-
-The report form keeps a random request UUID in memory. If the response is lost, retry the same form unchanged. The same reporter and key return the saved ID, even after later edits. Different validated details with that key return 409. A reload or newly opened form gets a new key, so first check for an existing incident. Clients that omit the key have no retry protection.
-
-Use the numeric version from the most recent read on every PATCH. Include the same Origin and X-Sentinel headers as login for POST and PATCH. Protected writes also require `X-Expected-User` set to the ID from the session that rendered the form. A mismatch or missing value returns 409 with code `SESSION_CHANGED`. Review the current session and reopen the form. PATCH responses return user references as IDs. Read incident details to obtain current display names. Expect 400 for malformed input, 401 for invalid sessions, 403 for forbidden actions on visible records, 404 for hidden or missing records and 409 for invalid transitions or conflicts. Reload after a conflict and reconcile changes before resubmitting.
-
-### Optional fictional demonstration records
-
-With local development mode and the existing active accounts, supply only their email addresses to the demo command. Substitute the real local account emails for these example addresses.
+The demo seed is manual and development only. It requires the existing accounts and uses fictional scenarios, reserved example domains and documentation IP addresses. Replace the email arguments with the configured local account addresses:
 
 ```sh
 ADMIN_EMAIL=admin@example.com ANALYST_EMAIL=analyst@example.com npm --prefix server run seed:demo
 ```
 
-The script creates up to three fictional incidents. Each new sample includes evidence and an investigation note using reserved example domains or documentation IP addresses such as login.example.org and 192.0.2.18. Fixed ObjectIDs make repeat runs skip existing samples, including edited ones. Older samples receive no automatic backfill. It never updates accounts or existing incidents. No passwords are needed. This command is manual and development-only.
+Repeated execution skips existing sample incident IDs. The script does not modify account credentials or existing incidents. Do not run it in production.
 
-### Verify incidents
+## API
 
-Run `npm --prefix server test` with local MongoDB available and `npm --prefix client run build`. Tests create and clean up their own records in sentinel_test. The demo command is unnecessary for tests.
+All state changing requests require the configured exact `Origin` and `X-Sentinel: 1` CSRF header. Authenticated mutations also require `X-Expected-User` matching the identity whose view produced the action. A mismatch returns 409 `SESSION_CHANGED`. Full request schemas and examples are in [architecture.md](docs/architecture.md).
 
-1. As administrator, report an incident and confirm an unrelated analyst cannot see it. Assign the analyst and check that it appears in their queue.
-2. Search for the asset, filter by severity and check the result count. Open the incident in two tabs. Save a change in one and try to save the stale copy in the other. Expect a conflict.
-3. As the assignee, advance each step through resolution. Confirm that assignment and closure controls are unavailable.
-4. As administrator, close and reopen with a reason. Verify the earlier remediation and both actors in the timeline.
+| Method | Endpoint | Access |
+| --- | --- | --- |
+| GET | `/api/health` | Public |
+| POST | `/api/auth/login` | Public, CSRF checked |
+| POST | `/api/auth/logout` | Session, CSRF and expected user |
+| GET | `/api/auth/me` | Session |
+| GET | `/api/users` | Administrator |
+| GET, POST | `/api/incidents` | Authenticated |
+| GET, PATCH | `/api/incidents/:id` | Incident visibility and role rules |
+| PATCH | `/api/incidents/:id/assign` | Administrator |
+| PATCH | `/api/incidents/:id/status` | Role and lifecycle rules |
+| GET | `/api/incidents/:id/timeline` | Incident visibility |
+| GET, POST | `/api/incidents/:id/evidence` | Incident visibility and append permission |
+| GET, POST | `/api/incidents/:id/notes` | Incident visibility and append permission |
+| GET | `/api/dashboard/summary` | Session, visibility scoped |
+| GET | `/api/audit-logs` | Administrator |
 
-Embedded history grows with the incident and is not a tamper-proof audit log. See the [architecture notes](docs/architecture.md) for tradeoffs.
+## Security controls and design choices
 
-## Evidence and investigation notes
+- Passwords use Argon2id. JWTs are signed with HS256, validated against an explicit algorithm and expire after 30 minutes.
+- Tokens are held in HttpOnly, SameSite=Strict cookies, Secure over HTTPS. Authentication tokens are never placed in local or session storage.
+- Login uses IP and normalized account throttles. Failed credentials have generic responses.
+- CSRF checks apply to login and all state changing requests. Cookies alone are not treated as CSRF protection.
+- Backend authorization derives current account role and active state from MongoDB. Incident visibility and audit role checks are enforced by the API.
+- Strict Zod schemas, safe query construction and backend evidence validation protect input boundaries. URLs remain plain text and are never fetched by Sentinel.
+- Mongoose optimistic concurrency rejects stale incident changes. Evidence, notes and incident events are append only through the API.
+- Analytics apply user visibility before aggregating. Audit output uses an allowlist of safe summaries.
+- `.gitignore` excludes private environment files, `node_modules`, build output and logs. Both npm lockfiles are tracked for reproducible installation.
 
-Open an incident and use **Overview**, **Evidence**, **Investigation notes** and **Activity timeline**. Each entry has its own ObjectID, author, author name and server-generated timestamp. Evidence includes a type, title, value and optional description. Notes contain plain text. The API provides no edit or delete routes for these records.
+## Testing and verification
 
-Administrators can read all investigations. Analysts can read incidents they reported or are assigned to. Only administrators and the assigned analyst can append records. An unassigned reporter has read access. Closed incidents remain readable but require administrator reopening before any changes.
-
-### API
-
-| Endpoint | Request |
-| --- | --- |
-| GET /api/incidents/:id/evidence | Optional page and limit |
-| POST /api/incidents/:id/evidence | version, type, title, value and optional description |
-| GET /api/incidents/:id/notes | Optional page and limit |
-| POST /api/incidents/:id/notes | version and content |
-
-Use the full incident ID. GET returns data containing items in insertion order (oldest first), total, page, limit and capacity. Pages start at 1 and go up to 100. The page size defaults to 10 and accepts 1–25. Each incident holds up to 100 evidence records and 100 notes independently.
-
-POST requires the session cookie, configured Origin, X-Sentinel and X-Expected-User headers and current numeric incident version. A successful append returns HTTP 201 with data.record and the updated data.version. For example, the following body adds evidence to an incident at version 3.
-
-```json
-{
-  "version": 3,
-  "type": "IP_ADDRESS",
-  "title": "Source address in the gateway log",
-  "value": "2001:db8::42",
-  "description": "Fictional example"
-}
-```
-
-The next note could use `{"version":4,"content":"Compared the address with the gateway log."}`. Always read the actual returned version. Invalid fields return 400, missing sessions 401, forbidden actions 403, and hidden or missing incidents 404. A stale version or full collection returns 409. On conflict, reload and review the latest records before resubmitting. At capacity, existing records are retained and new additions are refused.
-
-### Input rules
-
-| Field or type | Validation |
-| --- | --- |
-| Title / description | Required title up to 160 characters, optional description up to 1,000 |
-| IP_ADDRESS | IPv4 or IPv6 without a port, zone identifier or CIDR suffix |
-| DOMAIN | Dotted ASCII hostname up to 253 characters, labels up to 63, no leading or trailing hyphens, final label contains a letter |
-| URL | Absolute HTTP or HTTPS URL up to 2,048 characters, with a domain or IP host and no embedded credentials, whitespace or backslashes |
-| FILE_HASH | Hexadecimal MD5 (32 digits), SHA-1 (40) or SHA-256 (64) |
-| LOG_ENTRY / OTHER | Nonblank text up to 4,000 characters. Whitespace is preserved. |
-| Note | Nonblank content up to 3,000 characters |
-
-Values are untrusted. Sentinel performs local format checks only. URLs are plain text. **Copy value** copies the original text when the browser permits clipboard access. Review sensitive data before saving or copying it. The application does not redact secrets or verify the authenticity of a submitted value.
-
-### Verify Phase 4
-
-1. Run `npm --prefix server test` and `npm --prefix client run build` from the repository root. The suite uses sentinel_test and needs no demo seed.
-2. As administrator, open a non-closed incident. Try invalid IPv4 input, then add an IPv6 address and an example URL. Verify the URL is plain text and Copy value preserves it.
-3. As the assigned analyst, add a note. Check the actor and time on each record and confirm the timeline references IDs without copying the contents.
-4. Open the same form in two tabs. Save in one, then submit the stale tab. Expect a conflict. Confirm the unassigned reporter can read but cannot add entries.
-5. Close the incident as administrator, check read-only access and reopen with a reason. Confirm the previous records remain available.
-
-For storage costs, concurrency and the limits of append-only history, see [Phase 4 architecture](docs/architecture.md#phase-4--evidence-and-investigation-notes).
-
-## Dashboard and audit log
-
-After sign-in, [Dashboard](http://127.0.0.1:5173/dashboard) loads `GET /api/dashboard/summary`. Administrators see the organization. Analysts see the union of incidents they reported and incidents currently assigned to them. An incident matching both conditions counts once. The endpoint accepts no query parameters.
-
-| Response field | Definition |
-| --- | --- |
-| total | All visible incidents across all dates |
-| active | REPORTED, TRIAGED, INVESTIGATING or CONTAINED |
-| criticalUnresolved | CRITICAL severity and active |
-| completed | RESOLVED plus CLOSED |
-| bySeverity, byCategory, byStatus | Current counts for every allowed value, including zero |
-| trend | Seven chronological date/count pairs, today and the preceding six calendar days in UTC, based on createdAt |
-| recent | The five newest visible reports or fewer when fewer exist |
-
-Choose a severity or status label to open its filtered incident queue. Recent report timestamps use the browser's local time. The trend and audit dates use UTC. The dashboard loads a snapshot each time it opens. Reload for later changes.
-
-### Administrator incident audit
-
-[Audit log](http://127.0.0.1:5173/audit-logs) reads `GET /api/audit-logs` using the authenticated administrator session. An example request is `/api/audit-logs?eventType=CREATED&from=2026-01-01&to=2026-01-31&page=1&limit=10`.
-
-| Optional filter | Accepted value |
-| --- | --- |
-| eventType | One exact incident event type from the response's eventTypes list |
-| actor | Full 24-digit hexadecimal user ObjectID. The selector lists current accounts. |
-| from, to | Inclusive UTC calendar dates in YYYY-MM-DD format, together or individually |
-| page | 1–10000, default 1 |
-| limit | 1–50, default 10 |
-
-The response contains items, total matching events, page, limit and eventTypes. Each item has eventId, incidentId, incidentTitle, eventType, actorId, actorName, timestamp and a fixed summary. Results are newest first. Invalid query fields or ranges return 400. Missing sessions return 401 and analysts receive 403. The page is read-only and covers incident activity only. It does not capture sign-ins, system changes or tamper-proof forensic history.
-
-### Verify Phase 5
-
-Run these commands from the root with the local test database available.
+Run the complete backend suite and frontend build:
 
 ```sh
 npm --prefix server test
 npm --prefix client run build
+```
+
+The latest recorded automated run passed **79 backend tests across seven files**. The client production build succeeded. Fresh audits reported zero known vulnerabilities:
+
+```sh
 npm --prefix server audit
 npm --prefix client audit
 ```
 
-1. As administrator, compare dashboard totals with the incident list. Open a recent report and follow a severity or status link.
-2. Open Audit log. Apply an event type, actor and date range. Check the result count, pagination and incident links. Try a range with no matching events.
-3. As analyst, verify reports outside your visibility disappear from totals, trend and recent links. Check that /audit-logs denies access and that `await fetch('/api/audit-logs').then(r => r.status)` in the browser console returns 403.
-4. Verify both pages at phone and desktop widths. A user with no visible incidents should see zero totals, seven zero days and an empty recent list.
+Tests require local MongoDB and loopback socket access. They create and clean up isolated fixtures in `sentinel_test`; no development account or incident is needed. Browser verification in Chromium covered administrator and analyst workflows, cross tab session changes, incident lifecycle, evidence/notes, retries, pagination and responsive layouts. This is automated project verification, not independent developer verification.
+
+## AI development experience
+
+Code0 and Codex contributed at different stages. The developer reviewed proposals and implementation outputs. The activities below are recorded in the detailed [AI development log](docs/ai-development-log.md).
+
+| Activity | Task and contribution | Review and outcome |
+| --- | --- | --- |
+| Code-Zero — Application architecture planning | Proposed a feature based MERN modular monolith and phased scope. | The developer reviewed and selected the architecture. The resulting feature modules remain in one Express application. |
+| Code-Zero — MERN foundation and MongoDB integration | Built the initial React/Vite and Express/Mongoose foundation, health endpoint, configuration and initial tests. | Developer reported successful health checks and six passing tests at the foundation stage. The application later grew to 79 backend tests. |
+| Security Reviewer — Authentication and authorization security review | Reviewed session, cookie, CSRF, RBAC and database access decisions. | Findings were inspected against implementation and addressed through authentication, authorization and regression work. |
+| Test Writer — Six incident management regression tests | Added six focused tests for incident visibility, actor safety, lifecycle history, reassignment and concurrency. | The tests were reviewed and run with the isolated test database. |
+| Bug Hunter — Final functional defect investigation | Investigated cross tab authentication, incident creation reliability, draft preservation, rate limiting, pagination and evidence validation. | Findings were reproduced or regression tested. Codex implemented fixes, including expected identity checks, idempotent report creation and visible oversized paste rejection. Final suite passed 79 tests. |
+
+## Known limitations and future improvements
+
+- In memory login throttles are per process and reset on restart. Multi instance deployment needs shared rate limit state.
+- JWT logout clears the browser cookie but does not revoke a copied JWT server side before expiry.
+- Incident history is embedded and not a tamper proof forensic record. Timeline growth and document size need monitoring.
+- Investigation records have per incident caps; there is no file upload, external threat intelligence, automated scanning or global authentication audit.
+- Dashboard and audit are read snapshots. Deep offset pagination can cost more as data grows.
+- The production deployment, physical device testing and independent developer verification are not represented as completed here.
+- **Demonstration video URL: pending.** No video URL was supplied.
+
+See [architecture and tradeoffs](docs/architecture.md) and the [detailed AI development log](docs/ai-development-log.md) for more context.
