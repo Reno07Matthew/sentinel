@@ -96,6 +96,9 @@ th, td { padding: 1rem; border-bottom: 1px solid #e6ebf2; }
 th span { display: block; color: #52647e; font-weight: 400; }
 strong { padding: .25rem .55rem; border-radius: .4rem; }
 @media (max-width: 38rem) {
+  header { position: relative; }
+  header:has(nav button) nav { width: 100%; }
+  header nav button { position: absolute; top: 1rem; right: 4%; }
   nav { gap: .8rem; font-size: .82rem; }
   nav button { padding: .4rem; }
   th, td { padding: .65rem .4rem; font-size: .75rem; }

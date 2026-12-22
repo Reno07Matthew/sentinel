@@ -6,7 +6,8 @@
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
     "test": "vitest run",
-    "seed": "node src/modules/users/seed.js"
+    "seed": "node src/modules/users/seed.js",
+    "seed:demo": "node src/modules/incidents/demo.js"
   },
   "dependencies": {
     "argon2": "^0.45.3",

@@ -1,0 +1,115 @@
+import { Router } from 'express'
+import { z } from 'zod'
+import { authenticate, requireRole } from '../../middleware/auth.js'
+import { RequestError } from '../../middleware/errorHandler.js'
+import { Incident, categories, severities, statuses } from './incident.model.js'
+import { assign, edit, report, transition, visibility } from './incident.service.js'
+
+const id = z.string().regex(/^[a-f\d]{24}$/i)
+const text = max => z.string().trim().min(1).max(max)
+const details = z.strictObject({
+  title: text(160),
+  description: text(5000),
+  affectedAsset: text(200),
+  severity: z.enum(severities),
+  category: z.enum(categories),
+})
+const version = z.number().int().nonnegative()
+const patch = details.partial().extend({ version })
+const assignment = z.strictObject({ version, assignedAnalyst: id })
+const statusChange = z.strictObject({
+  version, status: z.enum(statuses),
+  resolution: text(3000).optional(),
+  reason: text(1000).optional(),
+})
+const positive = max => z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(z.number().int().max(max))
+const query = z.strictObject({
+  search: text(100).refine(value => !value.includes('\0')).optional(),
+  category: z.enum(categories).optional(),
+  severity: z.enum(severities).optional(),
+  status: z.enum(statuses).optional(),
+  page: positive(10000).default(1),
+  limit: positive(50).default(10),
+})
+
+function parse(schema, input) {
+  const result = schema.safeParse(input)
+  if (!result.success) {
+    const field = result.error.issues[0].path[0]
+    throw new RequestError(400, field ? 'Invalid or missing field: ' + field : 'Invalid incident fields')
+  }
+  return result.data
+}
+
+export const incidentRouter = Router()
+incidentRouter.use(authenticate)
+
+const people = { path: 'reportedBy assignedAnalyst', select: 'name' }
+
+incidentRouter.get('/', async (req, res) => {
+  const { search, page, limit, ...filters } = parse(query, req.query)
+  const where = { ...visibility(req.user), ...filters }
+  if (search) {
+    const pattern = new RegExp(RegExp.escape(search), 'i')
+    where.$and = [{ $or: ['title', 'description', 'affectedAsset'].map(key => ({ [key]: pattern })) }]
+  }
+  const [items, total] = await Promise.all([
+    Incident.find(where).select('-timeline -description -resolution').populate(people)
+      .sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit),
+    Incident.countDocuments(where),
+  ])
+  res.json({ success: true, data: { items, total, page, limit } })
+})
+
+async function save(res, incident) {
+  const creating = incident.isNew
+  try {
+    await incident.save()
+  } catch (error) {
+    if (error.name === 'VersionError' || error.name === 'DocumentNotFoundError') {
+      throw new RequestError(409, 'Incident changed. Reload before trying again.')
+    }
+    throw error
+  }
+  await incident.populate(people)
+  res.status(creating ? 201 : 200).json({ success: true, data: incident })
+}
+
+incidentRouter.post('/', (req, res) => save(res, report(parse(details, req.body), req.user)))
+
+incidentRouter.param('id', async (req, res, next, value) => {
+  const missing = new RequestError(404, 'Incident not found')
+  if (!id.safeParse(value).success) throw missing
+  const lookup = Incident.findOne({ _id: value, ...visibility(req.user) })
+  if (req.method === 'GET' && req.route.path === '/:id') lookup.select('-timeline')
+  req.incident = await lookup
+  if (!req.incident) throw missing
+  next()
+})
+
+incidentRouter.get('/:id', async (req, res) => {
+  await req.incident.populate(people)
+  res.json({ success: true, data: req.incident })
+})
+
+incidentRouter.get('/:id/timeline', (req, res) => {
+  res.json({ success: true, data: req.incident.timeline })
+})
+
+function mutate(schema, apply) {
+  return async (req, res) => {
+    const { incident, user } = req
+    if (user.role !== 'ADMIN' && !incident.assignedAnalyst?.equals(user._id)) {
+      throw new RequestError(403, 'Only the assigned analyst or an administrator can update this incident')
+    }
+    const { version, ...changes } = parse(schema, req.body)
+    if (version !== incident.version) throw new RequestError(409, 'Incident changed. Reload before trying again.')
+    await apply(incident, user, changes)
+    await save(res, incident)
+  }
+}
+
+incidentRouter.patch('/:id', mutate(patch, edit))
+incidentRouter.patch('/:id/assign', requireRole('ADMIN'),
+  mutate(assignment, (incident, user, changes) => assign(incident, user, changes.assignedAnalyst)))
+incidentRouter.patch('/:id/status', mutate(statusChange, transition))

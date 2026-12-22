@@ -2,15 +2,18 @@ import { createContext, useEffect, useState } from 'react'
 
 export const Auth = createContext(null)
 
-export async function api(path, body) {
+export async function api(path, body, method = 'POST') {
   const options = body && {
-    method: 'POST',
+    method,
     headers: { 'Content-Type': 'application/json', 'X-Sentinel': '1' },
     body: JSON.stringify(body),
   }
   const response = await fetch('/api/' + path, { ...options, signal: AbortSignal.timeout(12000) })
   if (response.status === 204) return
-  if (!response.ok) throw new Error('Request failed', { cause: response.status })
+  if (!response.ok) {
+    const result = await response.json().catch(() => null)
+    throw new Error(result?.error || 'Request failed', { cause: response.status })
+  }
   const result = await response.json()
   if (!result.success || !result.data) throw new Error('Unexpected response')
   return result.data

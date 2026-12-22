@@ -70,3 +70,13 @@ Codex added Argon2id login, 30-minute JWT cookies, CSRF checks, protected routes
 Independent developer verification of the security fixes is pending. The earlier Phase 1 sign-off applies only to Phase 1. No post-remediation browser check was performed. Existing accounts can sign in with their current passwords. Sessions issued before remediation must sign in again.
 
 Direct writes can bypass the session version increment. Logout clears the browser cookie without revoking copied tokens individually. The in-memory limiter resets on restart, is local to one process and can temporarily block legitimate users under saturation. Seeding checks only the configured pair and assumes sequential provisioning. See [architecture](architecture.md) for details.
+
+## Phase 3 incident regression coverage by Code0 Test Writer
+
+The developer reported 44 passing backend tests before this review. Code0 inspected the incident routes, workflow, persistence and ten existing incident tests. Existing cases already exercised invalid assignments, lifecycle restrictions, analyst closure and reopening denials, and CSRF checks across all incident mutations.
+
+Code0 appended six Supertest cases to `server/src/modules/incidents/incident.test.js`. They check search visibility and totals after reassignment, reporter read-only access after assignment, forged actor rejection without extra events, two resolution cycles with preserved history, reassignment racing triage, and search and pagination boundaries. They reuse the existing generated accounts, fixed `sentinel_test` target and fixture-scoped cleanup. No application logic changed.
+
+Code0 ran `npm --prefix server test`. Vitest discovered 50 tests across six files. Four passed, nine failed on `listen EPERM` and 37 were skipped after `connect EPERM 127.0.0.1:27017` blocked authentication and incident setup. All 16 incident cases were skipped. This run did not establish a business logic defect or verify the new assertions.
+
+Independent verification is pending. With local MongoDB running and loopback access available, run `npm --prefix server test` from the repository root. Confirm all 50 cases pass, including the 16 incident tests.

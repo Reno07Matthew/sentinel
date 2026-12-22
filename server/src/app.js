@@ -1,3 +1,4 @@
+import { incidentRouter } from './modules/incidents/incident.routes.js'
 import { csrf } from './middleware/auth.js'
 import { authRouter } from './modules/auth/auth.routes.js'
 import { userRouter } from './modules/users/user.routes.js'
@@ -16,6 +17,7 @@ app.use('/api', csrf, (req, res, next) => {
 })
 app.use('/api/auth', authRouter)
 app.use('/api/users', userRouter)
+app.use('/api/incidents', incidentRouter)
 app.use('/api/health', healthRouter)
 app.use((req, res) => {
   res.status(404).json({ success: false, error: 'Route not found' })

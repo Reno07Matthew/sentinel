@@ -1,5 +1,16 @@
+export class RequestError extends Error {
+  constructor(status, message) {
+    super(message)
+    this.status = status
+  }
+}
+
 export function errorHandler(error, req, res, next) {
   if (res.headersSent) return next(error)
+
+  if (error instanceof RequestError) {
+    return res.status(error.status).json({ success: false, error: error.message })
+  }
 
   const messages = {
     400: 'Invalid request body',

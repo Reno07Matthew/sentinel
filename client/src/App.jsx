@@ -3,6 +3,9 @@ import { BrowserRouter, Link, Navigate, NavLink, Outlet, Route, Routes } from 'r
 import { Auth, AuthProvider } from './Auth.jsx'
 import Health from './Health.jsx'
 import Users from './Users.jsx'
+import { IncidentList, ReportIncident } from './incidents/Incidents.jsx'
+import IncidentDetail from './incidents/IncidentDetail.jsx'
+import './incidents/incidents.css'
 
 function Header() {
   const { user, status, logout, logoutError } = useContext(Auth)
@@ -17,6 +20,7 @@ function Header() {
       </Link>
       <nav aria-label="Main">
         {user && <NavLink to="/dashboard">Dashboard</NavLink>}
+        {user && <NavLink to="/incidents">Incidents</NavLink>}
         {user?.role === 'ADMIN' && <NavLink to="/users">Users</NavLink>}
         <NavLink to="/health">System status</NavLink>
         {user ? <button disabled={status === 'leaving'} onClick={logout}>
@@ -91,6 +95,7 @@ function Dashboard() {
         <div><dt>Role</dt><dd>{user.role}</dd></div>
       </dl>
       <footer>
+        <Link to="/incidents">View incidents</Link>
         <Link to="/health">Check system status</Link>
         {user.role === 'ADMIN' && <Link to="/users">View users</Link>}
       </footer>
@@ -108,6 +113,9 @@ export default function App() {
           <Route path="/login" element={<Login />} />
           <Route element={<Protected />}>
             <Route path="/dashboard" element={<Dashboard />} />
+            <Route path="/incidents" element={<IncidentList />} />
+            <Route path="/incidents/new" element={<ReportIncident />} />
+            <Route path="/incidents/:id" element={<IncidentDetail />} />
             <Route path="/users" element={<Users />} />
           </Route>
           <Route path="*" element={<Navigate to="/dashboard" replace />} />

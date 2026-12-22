@@ -1,6 +1,6 @@
 # Sentinel architecture
 
-Sentinel is a modular monolith. React and Express have independent packages. One Node.js process runs the API against standalone MongoDB. The health, authentication and users features live in server/src/modules.
+Sentinel is a modular monolith. React and Express have independent packages. One Node.js process runs the API against standalone MongoDB. The health, authentication, users and incidents features live in server/src/modules.
 
 ## Request flow
 
@@ -50,8 +50,57 @@ GET /api/health checks Mongoose readiness and runs a ping with a two-second time
 - There is no refresh token or server-side revocation list. A copied JWT can be replayed after logout until expiry while the account remains active with the same version and role. Security changes invalidate all sessions for that user. Rotating the key invalidates all sessions.
 - Already rendered data can remain visible until another request or reload. The API checks permissions on every protected request. Account changes require a database lookup and an available MongoDB instance.
 - Rate limits are per process and reset on restart. The Vite proxy can group clients under one IP. Before deployment, configure and verify trusted proxy boundaries for the actual network. Do not blindly trust forwarded IP headers.
-- The user list is read-only and unpaginated. The dashboard only shows account information. Incident handling, evidence and analytics are outside this phase.
+- The user list is read-only and unpaginated. The dashboard only shows account information. Evidence management, investigation notes and analytics remain outside Phase 3.
 
 ## Remediation verification
 
-Codex ran 34 passing backend tests against controlled fixtures and the isolated sentinel_test database, built the frontend in 804 ms and ran fresh frontend and backend npm audits. Each audit reported zero known vulnerabilities. Independent developer verification of the remediations remains pending. The [development log](ai-development-log.md) records the test scope and results.
+Codex ran 34 passing backend tests against controlled fixtures and the isolated sentinel_test database, built the frontend in 804 ms and ran fresh frontend and backend npm audits. Each audit reported zero known vulnerabilities. The developer subsequently confirmed that Phase 2 was verified and committed. The [development log](ai-development-log.md) records the test scope and results.
+
+## Phase 3 · Incident management
+
+The incidents module adds a Mongoose model, a service for workflow decisions and activity, and an Express router for request validation, visibility and persistence. React mounts the list, reporting form and detail screen below the existing protected layout. The shared API client sends the HttpOnly cookie through the same-origin proxy and supplies the existing CSRF header on POST and PATCH. A 401 expires the client session.
+
+### Data model
+
+| Field | Contract |
+| --- | --- |
+| _id | MongoDB ObjectID. The UI abbreviates it to INC plus the last eight hexadecimal digits. Abbreviations can collide and are never used for API lookup. |
+| title, description, affectedAsset | Required trimmed text up to 160, 5000 and 200 characters respectively |
+| category | PHISHING, MALWARE, UNAUTHORIZED_ACCESS, DATA_EXPOSURE, SUSPICIOUS_ACTIVITY or OTHER |
+| severity | LOW, MEDIUM, HIGH or CRITICAL |
+| status | REPORTED initially. Only the status action can advance or reopen it. |
+| reportedBy, assignedAnalyst | User references. The authenticated reporter is immutable through the API. Assignment starts null. |
+| resolution, resolvedAt | Current remediation text and server timestamp. Both start null. |
+| createdAt, updatedAt, version | Mongoose timestamps and a numeric optimistic concurrency version |
+| timeline | Embedded actor reference, actor name snapshot, type, timestamp and relevant change detail per event |
+
+Indexes support newest-first ordering by createdAt and _id, with additional compound indexes beginning with status, severity, assignedAnalyst or reportedBy. A bounded, escaped search matches literal text in title, description and affectedAsset. Substring search can scan matching documents. Offset pagination and separate count queries can shift as incidents change.
+
+### Authorization and API
+
+The router authenticates every request. The same visibility condition applies to the detail lookup, timeline, mutations, list and count. For analysts, the authenticated ObjectID must match reportedBy or assignedAnalyst. Search adds an AND condition to this scope. Zod strictly allowlists body and query keys. The client cannot supply an actor, reporter, MongoDB operator or historical record.
+
+| Route relative to /api/incidents | ADMIN | ANALYST |
+| --- | --- | --- |
+| GET / and GET /:id | All | Visible only |
+| GET /:id/timeline | All | Visible only |
+| POST / | Report | Report |
+| PATCH /:id | Edit report fields | Edit assigned incidents only |
+| PATCH /:id/assign | Assign or reassign an active analyst | Forbidden |
+| PATCH /:id/status | Advance, close and reopen | Advance assigned incidents up to RESOLVED |
+
+An invisible or missing resource returns 404 before action checks. A forbidden operation on a visible resource returns 403. The existing administrator-only users endpoint supplies assignment choices. The service checks the selected account again at assignment and checks the current assignment at triage. Those checks read a separate user document, so an account could change immediately after validation.
+
+### Lifecycle and atomic history
+
+REPORTED → TRIAGED → INVESTIGATING → CONTAINED → RESOLVED → CLOSED. Each forward step must be adjacent. Triage requires an active analyst. Resolution requires 12–3000 trimmed characters and at least two words containing letters. These checks enforce minimum detail, but a reviewer must judge remediation quality. Closure retains the resolution. An administrator can reopen RESOLVED or CLOSED by supplying a reason containing letters (maximum 1000 characters). Reopening clears current resolution fields, records the reason and moves to INVESTIGATING. The original resolution stays in the timeline. Invalid transitions return 409.
+
+Every PATCH supplies the version last read. The API rejects stale input and Mongoose optimistic concurrency checks the version at save time. This second check covers changes between the initial read and write, including a competing reassignment. A conflict returns 409 and the client offers reload. General edits accept only the five report fields. They cannot bypass assignment or lifecycle rules.
+
+Creation, field changes, severity changes, assignment, reassignment, status transitions, resolution, closure and reopening generate server-owned events. A single save commits the incident and appended events together using [MongoDB single-document atomicity](https://www.mongodb.com/docs/manual/core/write-operations-atomicity/). Detail edits record field names rather than copying full descriptions. Severity and status events record before and after values. Resolution text and reopening reasons are visible to everyone who can read that incident.
+
+No route edits or deletes events. History is not tamper-proof forensic storage. Database operators can change documents. History grows with each update, increases the cost of writes and full timeline reads and counts toward the [MongoDB document size limit](https://www.mongodb.com/docs/manual/reference/limits/). An archive or separate audit design would be needed before approaching that limit.
+
+### Development and verification
+
+See the [incident setup, demo and verification guide](../README.md#incident-management) for request fields, configuration and manual steps. The opt-in development demo checks both account emails and roles and inserts only missing fictional samples. Its simulated events use those accounts. Tests do not use the demo script. They authenticate generated users against sentinel_test, scope cleanup to fixture owners, exercise both role boundaries and race two edits against one version.
