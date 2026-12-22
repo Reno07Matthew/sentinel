@@ -1,3 +1,5 @@
+import { dashboardRouter } from './modules/dashboard/dashboard.routes.js'
+import { auditRouter } from './modules/audit/audit.routes.js'
 import { incidentRouter } from './modules/incidents/incident.routes.js'
 import { csrf } from './middleware/auth.js'
 import { authRouter } from './modules/auth/auth.routes.js'
@@ -18,6 +20,8 @@ app.use('/api', csrf, (req, res, next) => {
 app.use('/api/auth', authRouter)
 app.use('/api/users', userRouter)
 app.use('/api/incidents', incidentRouter)
+app.use('/api/dashboard', dashboardRouter)
+app.use('/api/audit-logs', auditRouter)
 app.use('/api/health', healthRouter)
 app.use((req, res) => {
   res.status(404).json({ success: false, error: 'Route not found' })

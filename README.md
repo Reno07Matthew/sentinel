@@ -2,7 +2,7 @@
 
 Security Incident Management Platform · Frigga Cloud internship assessment
 
-Phase 4 extends [incident management](#incident-management) with [evidence and investigation notes](#evidence-and-investigation-notes). The dashboard displays the current account. Administrators can view users. Anyone can check [system status](http://127.0.0.1:5173/health).
+Sentinel supports secure sign-in, role-based access, [incident management](#incident-management), [evidence and investigation notes](#evidence-and-investigation-notes), and [dashboard analytics and incident audit logs](#dashboard-and-audit-log). Administrators can also view users. Anyone can check [system status](http://127.0.0.1:5173/health).
 
 ## Local setup
 
@@ -64,6 +64,8 @@ Successful JSON responses contain `success: true` and `data`. Errors normally co
 | POST /api/auth/login | Public, CSRF checked | JSON email and password. 200 sets cookie and returns user, 400 invalid body, 401 generic failure, 429 rate limit |
 | GET /api/auth/me | Active session | 200 current user or 401 |
 | POST /api/auth/logout | CSRF checked, idempotent | 204 clears cookie even after expiry |
+| GET /api/dashboard/summary | Active session | 200 scoped totals, distributions, seven UTC days and up to five recent incidents |
+| GET /api/audit-logs | ADMIN | 200 filtered incident activity page, 403 for analysts |
 | GET /api/users | ADMIN | 200 user array, 401 unauthenticated, 403 insufficient role |
 
 Both POSTs require the exact `Origin` and `X-Sentinel: 1` headers or return 403. Send JSON, using an empty object for logout. The browser supplies Origin and manages the HttpOnly cookie. Login allows ten unsuccessful attempts per IP and five failed or pending attempts per normalized email per 15-minute window. Earlier Phase 2 cookies require a fresh sign-in. Existing accounts need no reset or reseeding.
@@ -192,3 +194,49 @@ Values are untrusted. Sentinel performs local format checks only. URLs are plain
 5. Close the incident as administrator, check read-only access and reopen with a reason. Confirm the previous records remain available.
 
 For storage costs, concurrency and the limits of append-only history, see [Phase 4 architecture](docs/architecture.md#phase-4--evidence-and-investigation-notes).
+
+## Dashboard and audit log
+
+After sign-in, [Dashboard](http://127.0.0.1:5173/dashboard) loads `GET /api/dashboard/summary`. Administrators see the organization. Analysts see the union of incidents they reported and incidents currently assigned to them. An incident matching both conditions counts once. The endpoint accepts no query parameters.
+
+| Response field | Definition |
+| --- | --- |
+| total | All visible incidents across all dates |
+| active | REPORTED, TRIAGED, INVESTIGATING or CONTAINED |
+| criticalUnresolved | CRITICAL severity and active |
+| completed | RESOLVED plus CLOSED |
+| bySeverity, byCategory, byStatus | Current counts for every allowed value, including zero |
+| trend | Seven chronological date/count pairs, today and the preceding six calendar days in UTC, based on createdAt |
+| recent | The five newest visible reports or fewer when fewer exist |
+
+Choose a severity or status label to open its filtered incident queue. Recent report timestamps use the browser's local time. The trend and audit dates use UTC. The dashboard loads a snapshot each time it opens. Reload for later changes.
+
+### Administrator incident audit
+
+[Audit log](http://127.0.0.1:5173/audit-logs) reads `GET /api/audit-logs` using the authenticated administrator session. An example request is `/api/audit-logs?eventType=CREATED&from=2026-01-01&to=2026-01-31&page=1&limit=10`.
+
+| Optional filter | Accepted value |
+| --- | --- |
+| eventType | One exact incident event type from the response's eventTypes list |
+| actor | Full 24-digit hexadecimal user ObjectID. The selector lists current accounts. |
+| from, to | Inclusive UTC calendar dates in YYYY-MM-DD format, together or individually |
+| page | 1–10000, default 1 |
+| limit | 1–50, default 10 |
+
+The response contains items, total matching events, page, limit and eventTypes. Each item has eventId, incidentId, incidentTitle, eventType, actorId, actorName, timestamp and a fixed summary. Results are newest first. Invalid query fields or ranges return 400. Missing sessions return 401 and analysts receive 403. The page is read-only and covers incident activity only. It does not capture sign-ins, system changes or tamper-proof forensic history.
+
+### Verify Phase 5
+
+Run these commands from the root with the local test database available.
+
+```sh
+npm --prefix server test
+npm --prefix client run build
+npm --prefix server audit
+npm --prefix client audit
+```
+
+1. As administrator, compare dashboard totals with the incident list. Open a recent report and follow a severity or status link.
+2. Open Audit log. Apply an event type, actor and date range. Check the result count, pagination and incident links. Try a range with no matching events.
+3. As analyst, verify reports outside your visibility disappear from totals, trend and recent links. Check that /audit-logs denies access and that `await fetch('/api/audit-logs').then(r => r.status)` in the browser console returns 403.
+4. Verify both pages at phone and desktop widths. A user with no visible incidents should see zero totals, seven zero days and an empty recent list.

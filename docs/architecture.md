@@ -1,10 +1,10 @@
 # Sentinel architecture
 
-Sentinel is a modular monolith. React and Express have independent packages. One Node.js process runs the API against standalone MongoDB. The health, authentication, users and incidents features live in server/src/modules.
+Sentinel is a modular monolith. React and Express have independent packages. One Node.js process runs the API against standalone MongoDB. The health, authentication, users, incidents, dashboard and audit features live in server/src/modules.
 
 ## Request flow
 
-1. React mounts App through main.jsx. BrowserRouter manages /login, /dashboard, /users and the public /health route. The authentication context calls GET /api/auth/me on startup. A 401 means signed out. A network or server failure offers a retry. Public health remains accessible during either state.
+1. React mounts App through main.jsx. BrowserRouter manages /login, /dashboard, /incidents, /users, /audit-logs and the public /health route. The authentication context calls GET /api/auth/me on startup. A 401 means signed out. A network or server failure offers a retry. Public health remains accessible during either state.
 2. Browser requests use relative /api URLs. In development Vite forwards them from 127.0.0.1:5173 to 127.0.0.1:5000. The browser sees one origin. Only the server has the database URI and signing key.
 3. server.js starts Express and connects Mongoose. app.js registers Helmet, the 100 KB JSON parser, CSRF checks, cache controls, feature routers, a JSON 404 and centralized error handling. Importing the app starts no listener.
 4. For unsafe methods the API checks the exact configured Origin and requires X-Sentinel: 1. This includes login before a session exists and logout after expiry. The header is public. A cross-origin HTML form cannot set it, and cross-origin JavaScript would need a successful CORS preflight. Keep CORS closed. SameSite is an additional safeguard. Same-origin script injection could still issue requests.
@@ -50,7 +50,7 @@ GET /api/health checks Mongoose readiness and runs a ping with a two-second time
 - There is no refresh token or server-side revocation list. A copied JWT can be replayed after logout until expiry while the account remains active with the same version and role. Security changes invalidate all sessions for that user. Rotating the key invalidates all sessions.
 - Already rendered data can remain visible until another request or reload. The API checks permissions on every protected request. Account changes require a database lookup and an available MongoDB instance.
 - Rate limits are per process and reset on restart. The Vite proxy can group clients under one IP. Before deployment, configure and verify trusted proxy boundaries for the actual network. Do not blindly trust forwarded IP headers.
-- The user list is read-only and unpaginated. The dashboard only shows account information. Evidence management, investigation notes and analytics remain outside Phase 3.
+- The user list is read-only and unpaginated. The audit actor selector uses this directory.
 
 ## Remediation verification
 
@@ -133,3 +133,25 @@ Titles are capped at 160 characters, descriptions at 1,000, domain names at 253,
 Embedding keeps activity and investigation data atomic on standalone MongoDB. Each paged read still loads the requested bounded array before slicing. Every addition changes the incident version, so even independent edits can conflict. The limits bound new investigation data, while the existing lifecycle timeline still grows. There is no archive, automatic redaction, tamper-proof storage or chain-of-custody guarantee. Privileged database access remains outside the API's append-only controls.
 
 The optional development demo creates records for new samples only. It uses the existing configured accounts with fictional data from reserved example domains and documentation address ranges. Repeated runs skip existing incident IDs, including pre-Phase 4 samples.
+
+## Phase 5 · Dashboard and incident audit log
+
+Both read-only features run inside the existing Express application. The same authenticated session, database role checks and no-store response headers apply. There is no duplicate event collection, background worker or new chart dependency.
+
+### Dashboard aggregation
+
+GET /api/dashboard/summary authenticates the caller and rejects query parameters. The first MongoDB stage applies the incident service's visibility predicate. Administrators match all incidents. Analysts match reportedBy or assignedAnalyst using their authenticated ObjectID. The OR predicate counts each matching document once. The pipeline then projects only the ID, title, category, severity, status and creation timestamp.
+
+One $facet stage computes severity, category and status groups, the count of active CRITICAL incidents, daily reports and recent reports from that same restricted input. The service fills missing groups from the incident enums and missing days from the UTC calendar. Active sums REPORTED, TRIAGED, INVESTIGATING and CONTAINED. Completed sums RESOLVED and CLOSED. Total sums active and completed. Only the trend is date-limited.
+
+Reporting covers UTC midnight six days ago through the start of tomorrow, end exclusive. The trend groups by createdAt, so editing or reopening an incident does not move its report date. The recent branch sorts by createdAt and then ObjectID descending and returns at most five. The React dashboard displays numeric labels alongside CSS charts and links back to the incident queue and individual records.
+
+### Global incident activity
+
+GET /api/audit-logs requires authentication and the ADMIN role before parsing filters. Strict Zod validation bounds pagination and validates the event type, actor ObjectID and inclusive UTC dates. The end date becomes an exclusive upper bound at the following midnight. The server converts the actor to a BSON ObjectID before aggregation.
+
+The pipeline projects the incident ID and current title plus only timeline type, actor ID, actor name and timestamp. It unwinds the array with its original index, then matches all filters on each individual event. Unknown event types are omitted until explicitly mapped. The count and paginated results share the same filtered input. Timestamp, incident ObjectID and original array index sort descending to resolve ties consistently.
+
+Embedded events have no separate ObjectID. An eventId combines the full incident ID and zero-based timeline position. This remains stable while entries are append-only. Actor names reflect the snapshot at event creation. Titles reflect the current incident. Fixed summaries come from a server allowlist. Raw timeline detail, remediation, reopening reasons, evidence, notes and authentication data are excluded. Titles and actor names remain visible to administrators and should not contain secrets.
+
+This view is limited to application-recorded incident activity. It has no authentication or infrastructure events, independent retention, tamper detection or forensic guarantees. Direct database changes or timeline reordering can alter the view and its identifiers. Each request processes the source data again. Large timelines and deep offset pages increase work, and new events between requests can shift page boundaries. See the [API and verification guide](../README.md#dashboard-and-audit-log).

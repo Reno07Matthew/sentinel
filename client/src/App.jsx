@@ -5,7 +5,10 @@ import Health from './Health.jsx'
 import Users from './Users.jsx'
 import { IncidentList, ReportIncident } from './incidents/Incidents.jsx'
 import IncidentDetail from './incidents/IncidentDetail.jsx'
+import Dashboard from './reporting/Dashboard.jsx'
+import AuditLogs from './reporting/AuditLogs.jsx'
 import './incidents/incidents.css'
+import './reporting/reporting.css'
 
 function Header() {
   const { user, status, logout, logoutError } = useContext(Auth)
@@ -21,6 +24,7 @@ function Header() {
       <nav aria-label="Main">
         {user && <NavLink to="/dashboard">Dashboard</NavLink>}
         {user && <NavLink to="/incidents">Incidents</NavLink>}
+        {user?.role === 'ADMIN' && <NavLink to="/audit-logs">Audit log</NavLink>}
         {user?.role === 'ADMIN' && <NavLink to="/users">Users</NavLink>}
         <NavLink to="/health">System status</NavLink>
         {user ? <button disabled={status === 'leaving'} onClick={logout}>
@@ -83,26 +87,6 @@ function Protected() {
   return user ? <Outlet /> : <Navigate to="/login" replace />
 }
 
-function Dashboard() {
-  const { user } = useContext(Auth)
-  return <main>
-    <small>Security operations</small>
-    <h1>Dashboard</h1>
-    <section>
-      <p>Signed in as {user.name}</p>
-      <dl>
-        <div><dt>Account</dt><dd>{user.email}</dd></div>
-        <div><dt>Role</dt><dd>{user.role}</dd></div>
-      </dl>
-      <footer>
-        <Link to="/incidents">View incidents</Link>
-        <Link to="/health">Check system status</Link>
-        {user.role === 'ADMIN' && <Link to="/users">View users</Link>}
-      </footer>
-    </section>
-  </main>
-}
-
 export default function App() {
   return <BrowserRouter>
     <AuthProvider>
@@ -116,6 +100,7 @@ export default function App() {
             <Route path="/incidents" element={<IncidentList />} />
             <Route path="/incidents/new" element={<ReportIncident />} />
             <Route path="/incidents/:id" element={<IncidentDetail />} />
+            <Route path="/audit-logs" element={<AuditLogs />} />
             <Route path="/users" element={<Users />} />
           </Route>
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
