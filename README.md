@@ -219,14 +219,6 @@ On **December 23, 2026**, the developer independently ran all four checks on a l
 
 The backend tests require local MongoDB and loopback socket access. They create and clean up isolated fixtures in `sentinel_test` and require no development accounts or incidents.
 
-### Codex verification after credential rotation and history cleanup
-
-Codex rotated the development signing key and both account passwords, then verified that the previous passwords and sessions were rejected. After removing the exposed values from Git history, Codex verified a fresh GitHub clone. The rewrite preserved all eight commits in order, the final source tree was identical and Gitleaks reported no findings. The [remediation log](docs/ai-development-log.md#git-history-remediation-and-clean-workspace) describes the checks and their limits.
-
-In the fresh development clone, Codex installed dependencies from both lockfiles with `npm ci`. All 79 backend tests passed in 6.09 seconds. Vite 7.3.8 built 51 modules in 1.85 seconds. Both npm audits reported zero known vulnerabilities. Administrator and analyst logins succeeded, and all development user and incident records were unchanged.
-
-Codex previously automated Chromium checks for administrator and analyst workflows, cross-tab session changes, incident lifecycle, evidence, notes, retries and pagination. **Manual browser checks remain unverified.** The developer did not perform a final browser walkthrough.
-
 ## AI development experience
 
 I used Code0 to plan the architecture, build the initial MERN application and review the security and behavior of the working system. I reviewed its recommendations and used Codex to implement fixes and run regression checks. The [AI development log](docs/ai-development-log.md) records each contributor’s work and the developer’s independent verification.
