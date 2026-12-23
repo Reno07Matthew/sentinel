@@ -11,7 +11,7 @@ Code0 created the ignore rules, package manifest, environment example, local con
 - The editor could not create server/src/config. The developer verified ownership and permissions and ran `mkdir -pv server/src/config`. Code0 then wrote the source. When server/tests could not be created, Code0 placed health.test.js beside the health module.
 - Backend installation returned `getaddrinfo EAI_AGAIN registry.npmjs.org` for dotenv. The initial test command could not find Vitest. The local MongoDB ping returned `connect EPERM 127.0.0.1:27017`.
 
-## Independent verification by the developer
+## Independent foundation verification by the developer
 
 The developer reported these results from a regular CachyOS terminal.
 
@@ -67,7 +67,7 @@ Codex added Argon2id login, 30-minute JWT cookies, CSRF checks, protected routes
 
 ## Remaining limitations and independent verification
 
-Independent developer verification of the security fixes is pending. The earlier Phase 1 sign-off applies only to Phase 1. No post-remediation browser check was performed. Existing accounts can sign in with their current passwords. Sessions issued before remediation must sign in again.
+The developer later ran the full backend suite, including the security regression tests, on December 23. No browser check was performed immediately after Phase 2 remediation. Existing accounts can sign in with their current passwords. Sessions issued before remediation must sign in again.
 
 Direct writes can bypass the session version increment. Logout clears the browser cookie without revoking copied tokens individually. The in-memory limiter resets on restart, is local to one process and can temporarily block legitimate users under saturation. Seeding checks only the configured pair and assumes sequential provisioning. See [architecture](architecture.md) for details.
 
@@ -79,7 +79,7 @@ Code0 appended six Supertest cases to `server/src/modules/incidents/incident.tes
 
 Code0 ran `npm --prefix server test`. Vitest discovered 50 tests across six files. Four passed, nine failed on `listen EPERM` and 37 were skipped after `connect EPERM 127.0.0.1:27017` blocked authentication and incident setup. All 16 incident cases were skipped. This run did not establish a business logic defect or verify the new assertions.
 
-Independent verification is pending. With local MongoDB running and loopback access available, run `npm --prefix server test` from the repository root. Confirm all 50 cases pass, including the 16 incident tests.
+The developer’s December 23 run passed the expanded 79-test suite, including the incident regression cases. The 50-test result above describes Code0’s earlier sandbox run.
 
 ## Phase 6 — Interface and troubleshooting
 
@@ -106,8 +106,63 @@ Code0 confirmed six defects and flagged oversized paste behavior for reproductio
 - Headless Chromium used temporary accounts and fixture-scoped cleanup in sentinel_test. Two initial browser assertions used exact text without the rendered evidence badge or audit reference. Codex corrected those selectors. The final run passed cross-tab logout, a cookie switch without notification, focus and visibility revalidation, a dropped creation response followed by a retry with one saved report, and filtered last-page and empty-result checks on both lists.
 - Both investigation drafts survived a simulated second-page failure, in-place retry and return to page one. Successful submission cleared the corresponding draft. Chromium blocked URL controls and oversized hashes before any POST. A separate incident workflow rerun passed assignment, evidence, notes, conflict detection, resolution, closure and reopening.
 
-### Remaining checks and limits
+## Final independent developer verification — December 23, 2026
 
-Independent developer verification is pending. In an isolated test session, open the report form in two tabs and change accounts in one. Confirm the other requires review. Check that an outdated X-Expected-User returns 409 with no new event. Retry a report with the same UUID and compare IDs. Repeat with a changed title and check for 409. Verify both draft types across pages, filter both lists with page=999 and paste an 80-character fictional hash.
+The developer independently ran the following checks on a local CachyOS development machine.
 
-A lost response can still leave the client unsure whether a write committed. Retry creation unchanged in the same open form. Reloading or navigating away loses the request UUID and unsaved drafts. Check existing records before starting a new report. Other writes retain optimistic concurrency and require a fresh read after an ambiguous response. Browser checks used temporary automation in Chromium, with no independent verification claimed.
+| Command | Result |
+| --- | --- |
+| `npm --prefix server test` | 79/79 tests passed across 7 test files in 6.07 seconds |
+| `npm --prefix client run build` | Vite 7.3.8 production build succeeded in 1.78 seconds with 51 modules transformed |
+| `npm --prefix server audit` | 0 known vulnerabilities |
+| `npm --prefix client audit` | 0 known vulnerabilities |
+
+### Remaining manual checks and limits
+
+**Unverified** — The developer did not perform a final manual browser pass. Codex’s earlier Chromium checks were automated. The remaining independent checks are listed below.
+
+- Change accounts in one of two tabs and confirm the other requires review. Check that a stale `X-Expected-User` returns 409 without adding an event.
+- Retry a report with the same UUID and compare IDs. Change the title and retry with that UUID to check for 409.
+- Check both investigation drafts across pages, filter both lists with `page=999` and paste an 80-character fictional hash to confirm rejection.
+
+A lost response can still leave the client unsure whether a write committed. Retry creation unchanged in the same open form. Reloading or navigating away loses the request UUID and unsaved drafts. Check existing records before starting a new report. Other writes retain optimistic concurrency and require a fresh read after an ambiguous response.
+
+## Phase 1 development credential remediation
+
+On December 23, 2026, Codex performed the developer-approved local rotation. Each historical seed email matched one active development account with the expected role. Both historical passwords matched their stored hashes before rotation.
+
+Codex generated a new signing key and two distinct passwords using 32 random bytes each. The signing key and login recovery details are in separate Git-ignored local files with owner-only permissions. The tracked environment template contains a signing key placeholder and blank account fields.
+
+Codex used the existing Argon2id helper and `changeAccountSecurity()` for both accounts. Only the password hashes, session versions and update timestamps changed. All account IDs, roles and other account fields were preserved.
+
+| Codex verification | Observed result |
+| --- | --- |
+| Signing key rotation | Both valid pre-rotation sessions returned HTTP 401 with the new key before the account updates. |
+| Session invalidation | Each session version increased by one. Sessions issued under the new key before the password changes then returned HTTP 401. |
+| Login and identity | Both old passwords returned HTTP 401. Both replacement logins and authenticated identity requests returned HTTP 200. A fresh process repeated these checks using the saved configuration. |
+| Development data | All five complete incident documents, including evidence, notes and timelines, matched the original bytes after rotation. The same baseline matched after regression testing. |
+| Backend regression suite | 79/79 tests passed across 7 files in 6.33 seconds using `sentinel_test`. |
+| Frontend production build | Vite 7.3.8 transformed 51 modules and built successfully in 1.64 seconds. |
+
+Phase 1 covered local development credentials. The Git history cleanup followed separately.
+
+## Git history remediation and clean workspace
+
+On December 23, 2026, Codex completed three steps with separate developer approvals.
+
+1. **Local cleanup.** Codex replaced the three exposed values in five historical versions of the environment template. The rewrite preserved all eight commits in order, their messages and authorship, and the final committed tree. Seven commit IDs changed and the original signature on the last commit was lost.
+2. **GitHub publication.** Codex updated only `main` with an explicit lease on the verified previous tip. A fresh clone of the published history contained eight commits and 62 tracked files, including five screenshots. The final tree hash matched the original. Git integrity checks passed, all 200 Git objects were free of the three identified values, and redacted Gitleaks scans reported zero findings.
+3. **Fresh development workspace.** Codex cloned the sanitized GitHub repository again and verified the branch, upstream and history before transferring the reviewed documentation edits and ignored local configuration. No commits were imported from the original workspace.
+
+### Codex verification in the fresh development clone
+
+| Check | Observed result |
+| --- | --- |
+| Locked installation | `npm ci` installed 178 backend and 67 frontend packages. Both lockfiles were unchanged. |
+| Backend | 79/79 tests across 7 files passed in 6.09 seconds using `sentinel_test`. |
+| Frontend | Vite 7.3.8 transformed 51 modules and built successfully in 1.85 seconds. |
+| Dependency audits | Backend and frontend npm audits each reported 0 known vulnerabilities. |
+| Authentication | Both roles received HTTP 200 from login and `/api/auth/me`. The returned identities and roles matched. |
+| Development database | Before and after checks matched for both users and all five complete incident documents, including evidence, notes and timelines. |
+
+These checks cover the published history and fresh clone. Earlier clones and external caches may retain historical data. Independent manual browser verification remains unverified.

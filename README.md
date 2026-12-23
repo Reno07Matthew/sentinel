@@ -3,21 +3,27 @@
 **Security Incident Management Platform**  
 Frigga Cloud Software Developer Intern assessment
 
-Sentinel is a MERN application for reporting and coordinating security incidents. It provides role based access for administrators and analysts, structured evidence and investigation notes, incident activity history, scoped dashboard analytics and an administrator incident audit view.
+Sentinel is a MERN application for reporting and coordinating security incidents. It provides role-based access for administrators and analysts, structured evidence and investigation notes, incident activity history, scoped dashboard analytics and an administrator incident audit view.
 
 ## The problem
 
-Security teams need a shared place to report suspicious activity, assign ownership and move incidents through a consistent response process. Without a central workflow, reports can be missed, access can be overly broad and important investigation context can be difficult to find. Sentinel demonstrates a small, locally runnable incident workflow with server enforced permissions and a readable history.
+Security teams need a shared place to report suspicious activity, assign ownership and move incidents through a consistent response process. Without a central workflow, reports can be missed, access can be overly broad and important investigation context can be difficult to find. Sentinel demonstrates a small, locally runnable incident workflow with server-enforced permissions and a readable history.
 
 ## Features
 
-- Cookie based authentication with administrator and analyst roles.
-- Incident reporting, filtering, assignment, lifecycle controls and optimistic concurrency.
-- Append only typed evidence and investigation notes with input validation.
-- Embedded incident activity history and an administrator only global incident audit view.
-- MongoDB derived, role scoped dashboard analytics.
-- Responsive light and dark interfaces. The theme preference alone is saved in browser storage.
-- Public API and MongoDB health status.
+Sentinel supports administrator and analyst accounts, cookie-based authentication, responsive light and dark themes and a public API and MongoDB health check. Only the theme preference is saved in browser storage.
+
+### Incident management
+
+Report and filter incidents, assign an analyst before triage and track each step from investigation through containment, resolution and closure. The timeline preserves earlier resolutions when an administrator reopens an incident. Optimistic concurrency prevents stale edits from overwriting newer changes.
+
+### Evidence and investigation notes
+
+Administrators and assigned analysts can append typed evidence and investigation notes to open incidents. Each entry records its author and timestamp.
+
+### Dashboard and audit log
+
+Dashboard metrics reflect the incidents each user can see. Administrators can also review activity across all incidents in the audit log.
 
 ### Screenshots
 
@@ -49,11 +55,11 @@ Screenshots show representative application screens. The accounts and incident c
 
 ## Architecture
 
-The application is a feature based modular monolith. Vite proxies browser API calls to Express on the same origin. Express authenticates requests and applies resource scope before MongoDB operations.
+The application is a feature-based modular monolith. Vite proxies browser API calls to Express on the same origin. Express authenticates requests and applies resource scope before MongoDB operations.
 
 ```mermaid
 flowchart LR
-  B[Browser<br/>React and Router] -->|Same origin /api, cookie and CSRF header| V[Vite dev proxy]
+  B["Browser<br/>React and Router"] -->|Same origin /api, cookie and CSRF header| V[Vite dev proxy]
   V --> E[Express API]
   E --> A[Auth and session middleware]
   E --> I[Incidents module]
@@ -169,7 +175,7 @@ Repeated execution skips existing sample incident IDs. The script does not modif
 
 ## API
 
-All state changing requests require the configured exact `Origin` and `X-Sentinel: 1` CSRF header. Authenticated mutations also require `X-Expected-User` matching the identity whose view produced the action. A mismatch returns 409 `SESSION_CHANGED`. Full request schemas and examples are in [architecture.md](docs/architecture.md).
+All state changing requests require the configured exact `Origin` and `X-Sentinel: 1` CSRF header. Authenticated mutations also require `X-Expected-User` matching the identity whose view produced the action. A mismatch returns 409 `SESSION_CHANGED`. For request validation and access rules, see [architecture.md](docs/architecture.md).
 
 | Method | Endpoint | Access |
 | --- | --- | --- |
@@ -202,33 +208,36 @@ All state changing requests require the configured exact `Origin` and `X-Sentine
 
 ## Testing and verification
 
-Run the complete backend suite and frontend build:
+On **December 23, 2026**, the developer independently ran all four checks on a local CachyOS development machine.
 
-```sh
-npm --prefix server test
-npm --prefix client run build
-```
+| Check | Command from the repository root | Developer result |
+| --- | --- | --- |
+| Backend tests | `npm --prefix server test` | **79/79 passed** across 7 test files in 6.07 seconds |
+| Frontend production build | `npm --prefix client run build` | Vite 7.3.8 transformed 51 modules and built successfully in 1.78 seconds |
+| Backend audit | `npm --prefix server audit` | 0 known vulnerabilities |
+| Frontend audit | `npm --prefix client audit` | 0 known vulnerabilities |
 
-The latest recorded automated run passed **79 backend tests across seven files**. The client production build succeeded. Fresh audits reported zero known vulnerabilities:
+The backend tests require local MongoDB and loopback socket access. They create and clean up isolated fixtures in `sentinel_test` and require no development accounts or incidents.
 
-```sh
-npm --prefix server audit
-npm --prefix client audit
-```
+### Codex verification after credential rotation and history cleanup
 
-Tests require local MongoDB and loopback socket access. They create and clean up isolated fixtures in `sentinel_test`; no development account or incident is needed. Browser verification in Chromium covered administrator and analyst workflows, cross tab session changes, incident lifecycle, evidence/notes, retries, pagination and responsive layouts. This is automated project verification, not independent developer verification.
+Codex rotated the development signing key and both account passwords, then verified that the previous passwords and sessions were rejected. After removing the exposed values from Git history, Codex verified a fresh GitHub clone. The rewrite preserved all eight commits in order, the final source tree was identical and Gitleaks reported no findings. The [remediation log](docs/ai-development-log.md#git-history-remediation-and-clean-workspace) describes the checks and their limits.
+
+In the fresh development clone, Codex installed dependencies from both lockfiles with `npm ci`. All 79 backend tests passed in 6.09 seconds. Vite 7.3.8 built 51 modules in 1.85 seconds. Both npm audits reported zero known vulnerabilities. Administrator and analyst logins succeeded, and all development user and incident records were unchanged.
+
+Codex previously automated Chromium checks for administrator and analyst workflows, cross-tab session changes, incident lifecycle, evidence, notes, retries and pagination. **Manual browser checks remain unverified.** The developer did not perform a final browser walkthrough.
 
 ## AI development experience
 
-Code0 and Codex contributed at different stages. The developer reviewed proposals and implementation outputs. The activities below are recorded in the detailed [AI development log](docs/ai-development-log.md).
+I used Code0 to plan the architecture, build the initial MERN application and review the security and behavior of the working system. I reviewed its recommendations and used Codex to implement fixes and run regression checks. The [AI development log](docs/ai-development-log.md) records each contributor’s work and the developer’s independent verification.
 
-| Activity | Task and contribution | Review and outcome |
+| Code0 activity | Task and contribution | Review and outcome |
 | --- | --- | --- |
-| Code-Zero — Application architecture planning | Proposed a feature based MERN modular monolith and phased scope. | The developer reviewed and selected the architecture. The resulting feature modules remain in one Express application. |
+| Code-Zero — Application architecture planning | Proposed a feature-based MERN modular monolith and phased scope. | The developer reviewed and selected the architecture. The resulting feature modules remain in one Express application. |
 | Code-Zero — MERN foundation and MongoDB integration | Built the initial React/Vite and Express/Mongoose foundation, health endpoint, configuration and initial tests. | Developer reported successful health checks and six passing tests at the foundation stage. The application later grew to 79 backend tests. |
 | Security Reviewer — Authentication and authorization security review | Reviewed session, cookie, CSRF, RBAC and database access decisions. | Findings were inspected against implementation and addressed through authentication, authorization and regression work. |
-| Test Writer — Six incident management regression tests | Added six focused tests for incident visibility, actor safety, lifecycle history, reassignment and concurrency. | The tests were reviewed and run with the isolated test database. |
-| Bug Hunter — Final functional defect investigation | Investigated cross tab authentication, incident creation reliability, draft preservation, rate limiting, pagination and evidence validation. | Findings were reproduced or regression tested. Codex implemented fixes, including expected identity checks, idempotent report creation and visible oversized paste rejection. Final suite passed 79 tests. |
+| Test Writer — Six incident management regression tests | Added six focused tests for incident visibility, actor safety, lifecycle history, reassignment and concurrency. | Code0’s sandbox blocked database access. All six cases passed in the developer’s final run. |
+| Bug Hunter — Final functional defect investigation | Investigated cross tab authentication, incident creation reliability, draft preservation, rate limiting, pagination and evidence validation. | Findings were reproduced or regression tested. Codex implemented fixes, including expected identity checks, idempotent report creation and visible oversized paste rejection. Codex ran all 79 tests successfully. |
 
 ## Known limitations and future improvements
 
@@ -237,6 +246,6 @@ Code0 and Codex contributed at different stages. The developer reviewed proposal
 - Incident history is embedded and not a tamper proof forensic record. Timeline growth and document size need monitoring.
 - Investigation records have per incident caps; there is no file upload, external threat intelligence, automated scanning or global authentication audit.
 - Dashboard and audit are read snapshots. Deep offset pagination can cost more as data grows.
-- The production deployment, physical device testing and independent developer verification are not represented as completed here.
+- Production deployment and physical device testing remain unverified.
 
 See [architecture and tradeoffs](docs/architecture.md) and the [detailed AI development log](docs/ai-development-log.md) for more context.
